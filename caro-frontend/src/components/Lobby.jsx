@@ -74,6 +74,100 @@ function RankIcon({ rank }) {
   return null;
 }
 
+function HeroDuelScene() {
+  const gridLines = [26, 52, 78, 104, 130];
+  return (
+    <div className="hero-duel-stage" aria-hidden="true">
+      <svg className="hero-duel-svg" viewBox="0 0 380 164" fill="none">
+        {/* Đường kết nối năng lượng giữa Người chơi - Bàn cờ - Ultimate AI */}
+        <path className="duel-link link-player" d="M74 82 H112" stroke="#00e5ff" strokeWidth="1.8" strokeDasharray="4 4" />
+        <path className="duel-link link-ai" d="M268 82 H306" stroke="#ff2e63" strokeWidth="1.8" strokeDasharray="4 4" />
+
+        {/* Node Người chơi (Bên trái) */}
+        <g transform="translate(40, 82)">
+          <circle className="duel-ring-pulse" r="28" stroke="rgba(0,229,255,0.45)" strokeWidth="1.5" />
+          <circle r="21" fill="rgba(0,229,255,0.1)" stroke="#00e5ff" strokeWidth="1.8" />
+          <path d="M-7 -7L7 7M7 -7L-7 7" stroke="#00e5ff" strokeWidth="2.8" strokeLinecap="round" />
+          <text y="38" textAnchor="middle" fill="#94a3b8" fontSize="9" fontWeight="700" letterSpacing="1">
+            PLAYER
+          </text>
+        </g>
+
+        {/* Bàn cờ đối kháng trung tâm */}
+        <g transform="translate(112, 4)">
+          <rect x="0" y="0" width="156" height="156" rx="10" fill="rgba(5,8,17,0.92)" stroke="rgba(56,189,248,0.35)" strokeWidth="1.4" />
+          {gridLines.map((pos) => (
+            <g key={pos}>
+              <line x1={pos} y1="4" x2={pos} y2="152" stroke="rgba(148,163,184,0.16)" strokeWidth="1" />
+              <line x1="4" y1={pos} x2="152" y2={pos} stroke="rgba(148,163,184,0.16)" strokeWidth="1" />
+            </g>
+          ))}
+
+          {/* Các nước đấu trí */}
+          <g className="matrix-stone ms-1">
+            <path d="M33 33L45 45M45 33L33 45" stroke="#00e5ff" strokeWidth="2.8" strokeLinecap="round" />
+          </g>
+          <g className="matrix-stone ms-2">
+            <circle cx="65" cy="39" r="6.2" stroke="#ff2e63" strokeWidth="2.8" />
+          </g>
+          <g className="matrix-stone ms-3">
+            <path d="M59 59L71 71M71 59L59 71" stroke="#00e5ff" strokeWidth="2.8" strokeLinecap="round" />
+          </g>
+          <g className="matrix-stone ms-4">
+            <circle cx="91" cy="65" r="6.2" stroke="#ff2e63" strokeWidth="2.8" />
+          </g>
+          <g className="matrix-stone ms-5">
+            <path d="M85 85L97 97M97 85L85 97" stroke="#00e5ff" strokeWidth="2.8" strokeLinecap="round" />
+          </g>
+          <g className="matrix-stone ms-6">
+            <circle cx="117" cy="91" r="6.2" stroke="#ff2e63" strokeWidth="2.8" />
+          </g>
+          <g className="matrix-stone ms-7">
+            <path d="M111 111L123 123M123 111L111 123" stroke="#00e5ff" strokeWidth="2.8" strokeLinecap="round" />
+          </g>
+          <g className="matrix-stone ms-8">
+            <circle cx="143" cy="117" r="6.2" stroke="#ff2e63" strokeWidth="2.8" />
+          </g>
+
+          {/* Khung ngắm AI phán đoán vị trí sắp đánh */}
+          <rect
+            className="prediction-reticle"
+            x="106"
+            y="106"
+            width="22"
+            height="22"
+            rx="4"
+            stroke="#fbbf24"
+            strokeWidth="1.6"
+            strokeDasharray="4 2"
+          />
+
+          <line
+            className="matrix-win-beam"
+            x1="36"
+            y1="36"
+            x2="120"
+            y2="120"
+            stroke="#fbbf24"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* Node Ultimate AI (Bên phải) */}
+        <g transform="translate(340, 82)">
+          <circle className="duel-orbit" r="29" stroke="rgba(168,85,247,0.55)" strokeWidth="1.4" strokeDasharray="10 6" />
+          <circle r="21" fill="rgba(255,46,99,0.12)" stroke="#ff2e63" strokeWidth="1.8" />
+          <circle r="7.5" stroke="#ff2e63" strokeWidth="2.8" />
+          <text y="38" textAnchor="middle" fill="#fb7185" fontSize="9" fontWeight="700" letterSpacing="1">
+            ULTIMATE AI
+          </text>
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 function formatDuration(sec) {
   if (!sec || sec <= 0) return '--';
   const m = Math.floor(sec / 60);
@@ -107,6 +201,19 @@ function Lobby({ onRoomJoined, onStartAI }) {
   // Stats state
   const [leaderboard, setLeaderboard] = useState([]);
   const [history, setHistory] = useState([]);
+  const [aiStats, setAiStats] = useState({
+    total: 0,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    winRate: 0,
+    breakdown: [
+      { name: 'Dễ', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
+      { name: 'Trung bình', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
+      { name: 'Khó', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
+      { name: 'Siêu Cấp Pro', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
+    ],
+  });
   const [summary, setSummary] = useState({
     totalMatches: 0,
     totalPlayers: 0,
@@ -136,16 +243,18 @@ function Lobby({ onRoomJoined, onStartAI }) {
 
   const fetchLobbyData = useCallback(async () => {
     try {
-      const [lb, hist, rooms, sum] = await Promise.all([
+      const [lb, hist, rooms, sum, aiRes] = await Promise.all([
         statsApi.getLeaderboard(),
         statsApi.getHistory(),
         roomApi.listRooms(),
         statsApi.getSummary(),
+        statsApi.getAiStats(),
       ]);
       setLeaderboard(lb);
       setHistory(hist);
       setOpenRooms(rooms);
       setSummary(sum);
+      setAiStats(aiRes);
     } catch {
       // Backend có thể chưa chạy nếu người dùng chỉ chơi AI
     }
@@ -239,6 +348,13 @@ function Lobby({ onRoomJoined, onStartAI }) {
 
   return (
     <div className="lobby-page">
+      <div className="lobby-ambient" aria-hidden="true">
+        <div className="cyber-grid-bg" />
+        <div className="ambient-orb orb-cyan" />
+        <div className="ambient-orb orb-purple" />
+        <div className="ambient-orb orb-crimson" />
+      </div>
+
       {toast && (
         <div className="toast-container">
           <div className={`toast-card ${toast.type}`}>
@@ -255,14 +371,30 @@ function Lobby({ onRoomJoined, onStartAI }) {
         </div>
       )}
 
-      <header className="hero-banner">
-        <div className="hero-badge">
-          <Sparkles size={14} /> REALTIME MULTIPLAYER &amp; MINIMAX AI
+      <header className="hero-showcase">
+        <div className="hero-copy">
+          <div className="hero-badge">
+            <span className="live-dot" />
+            <Sparkles size={14} /> REALTIME MULTIPLAYER &amp; MINIMAX AI
+          </div>
+          <h1 className="hero-title hero-title-shimmer">CARO ARENA</h1>
+          <p className="hero-subtitle">
+            Đấu trí trực tuyến thời gian thực qua WebSocket hoặc thử thách bản thân với Bot AI
+          </p>
+          <div className="hero-specs">
+            <span className="hero-spec-pill">
+              <Zap size={13} className="text-primary" /> Đồng bộ STOMP Realtime
+            </span>
+            <span className="hero-spec-pill">
+              <Bot size={13} className="text-win" /> Minimax + Alpha-Beta
+            </span>
+            <span className="hero-spec-pill">
+              <Trophy size={13} className="text-draw" /> Hệ thống Elo K=32
+            </span>
+          </div>
         </div>
-        <h1 className="hero-title">CARO ARENA</h1>
-        <p className="hero-subtitle">
-          Đấu trí trực tuyến thời gian thực qua WebSocket hoặc thử thách bản thân với Bot AI
-        </p>
+
+        <HeroDuelScene />
       </header>
 
       <div className="lobby-wrapper">
@@ -405,7 +537,9 @@ function Lobby({ onRoomJoined, onStartAI }) {
 
               <div className="open-rooms-box">
                 <div className="open-rooms-header">
-                  <span>Phòng đang hoạt động ({openRooms.length})</span>
+                  <span>
+                    <span className="live-dot" /> Phòng đang hoạt động ({openRooms.length})
+                  </span>
                   <button
                     type="button"
                     className="icon-refresh-btn"
@@ -473,16 +607,19 @@ function Lobby({ onRoomJoined, onStartAI }) {
             <div className="tab-panel">
               <div className="ai-field">
                 <label className="field-label">Độ khó AI</label>
-                <div className="pill-group">
+                <div className="pill-group pill-group-4">
                   {[
                     { id: 'easy', label: 'Dễ' },
                     { id: 'medium', label: 'Trung bình' },
-                    { id: 'hard', label: 'Khó (Minimax)' },
+                    { id: 'hard', label: 'Khó' },
+                    { id: 'ultimate', label: 'Siêu Cấp Pro' },
                   ].map((lvl) => (
                     <button
                       key={lvl.id}
                       type="button"
-                      className={`pill-btn ${aiDifficulty === lvl.id ? 'active' : ''}`}
+                      className={`pill-btn ${lvl.id === 'ultimate' ? 'pill-ultimate' : ''} ${
+                        aiDifficulty === lvl.id ? 'active' : ''
+                      }`}
                       onClick={() => setAiDifficulty(lvl.id)}
                     >
                       {lvl.label}
@@ -574,7 +711,10 @@ function Lobby({ onRoomJoined, onStartAI }) {
           <div className="stats-section modern-card">
             <div className="section-header-row">
               <h3>
-                <BarChart3 size={20} className="text-primary" /> Phân Tích Hiệu Suất Cao Thủ
+                <BarChart3 size={20} className="text-primary" />{' '}
+                {chartTab === 'ai'
+                  ? `Thống Kê Đấu AI (${aiStats.total} trận • Thắng ${aiStats.winRate}%)`
+                  : 'Phân Tích Hiệu Suất Cao Thủ'}
               </h3>
               <div className="chart-tabs">
                 <button
@@ -590,6 +730,13 @@ function Lobby({ onRoomJoined, onStartAI }) {
                   onClick={() => setChartTab('winrate')}
                 >
                   Tỉ lệ thắng (%)
+                </button>
+                <button
+                  type="button"
+                  className={`chart-tab-btn ${chartTab === 'ai' ? 'active' : ''}`}
+                  onClick={() => setChartTab('ai')}
+                >
+                  Đấu với AI
                 </button>
               </div>
             </div>
@@ -620,6 +767,31 @@ function Lobby({ onRoomJoined, onStartAI }) {
                     <Bar dataKey="Thắng" fill="url(#gradWin)" radius={[5, 5, 0, 0]} barSize={18} />
                     <Bar dataKey="Hòa" fill="url(#gradDraw)" radius={[5, 5, 0, 0]} barSize={18} />
                     <Bar dataKey="Thua" fill="url(#gradLoss)" radius={[5, 5, 0, 0]} barSize={18} />
+                  </BarChart>
+                ) : chartTab === 'ai' ? (
+                  <BarChart data={aiStats.breakdown}>
+                    <defs>
+                      <linearGradient id="gradAiWin" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#00e5ff" stopOpacity={0.95} />
+                        <stop offset="100%" stopColor="#0284c7" stopOpacity={0.65} />
+                      </linearGradient>
+                      <linearGradient id="gradAiDraw" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#fbbf24" stopOpacity={0.95} />
+                        <stop offset="100%" stopColor="#d97706" stopOpacity={0.65} />
+                      </linearGradient>
+                      <linearGradient id="gradAiLoss" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#ff2e63" stopOpacity={0.95} />
+                        <stop offset="100%" stopColor="#be123c" stopOpacity={0.65} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" vertical={false} />
+                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} />
+                    <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} tickLine={false} axisLine={false} />
+                    <Tooltip content={<CustomChartTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
+                    <Legend />
+                    <Bar dataKey="Thắng" fill="url(#gradAiWin)" radius={[5, 5, 0, 0]} barSize={20} />
+                    <Bar dataKey="Hòa" fill="url(#gradAiDraw)" radius={[5, 5, 0, 0]} barSize={20} />
+                    <Bar dataKey="Thua" fill="url(#gradAiLoss)" radius={[5, 5, 0, 0]} barSize={20} />
                   </BarChart>
                 ) : (
                   <AreaChart data={chartData}>

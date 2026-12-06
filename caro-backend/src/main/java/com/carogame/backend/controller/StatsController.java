@@ -11,6 +11,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -60,6 +61,70 @@ public class StatsController {
                 "topElo", topElo,
                 "topPlayer", topPlayer,
                 "avgWinRate", avgWinRate
+        );
+    }
+
+    @GetMapping("/ai-stats")
+    public Map<String, Object> getAiStats() {
+        List<MatchHistory> aiMatches = matchRepo.findAll().stream()
+                .filter(m -> "AI".equalsIgnoreCase(m.getMode()))
+                .toList();
+
+        Map<String, String> labels = new LinkedHashMap<>();
+        labels.put("easy", "Dễ");
+        labels.put("medium", "Trung bình");
+        labels.put("hard", "Khó");
+        labels.put("ultimate", "Siêu Cấp Pro");
+
+        Map<String, int[]> counts = new LinkedHashMap<>();
+        labels.keySet().forEach(k -> counts.put(k, new int[3])); // [wins, draws, losses]
+
+        for (MatchHistory m : aiMatches) {
+            String roomId = m.getRoomId() == null ? "" : m.getRoomId().toLowerCase();
+            String level = "hard";
+            if (roomId.contains("easy")) level = "easy";
+            else if (roomId.contains("medium")) level = "medium";
+            else if (roomId.contains("ultimate")) level = "ultimate";
+
+            int[] arr = counts.get(level);
+            String winner = m.getWinner() == null ? "" : m.getWinner();
+            if ("DRAW".equalsIgnoreCase(winner)) {
+                arr[1]++;
+            } else if (winner.startsWith("Bot")) {
+                arr[2]++;
+            } else {
+                arr[0]++;
+            }
+        }
+
+        List<Map<String, Object>> breakdown = labels.entrySet().stream().map(e -> {
+            int[] arr = counts.get(e.getKey());
+            int total = arr[0] + arr[1] + arr[2];
+            int winRate = total > 0 ? Math.round((arr[0] * 100f) / total) : 0;
+            return Map.<String, Object>of(
+                    "level", e.getKey(),
+                    "name", e.getValue(),
+                    "Thắng", arr[0],
+                    "Hòa", arr[1],
+                    "Thua", arr[2],
+                    "total", total,
+                    "winRate", winRate
+            );
+        }).toList();
+
+        int totalWins = counts.values().stream().mapToInt(a -> a[0]).sum();
+        int totalDraws = counts.values().stream().mapToInt(a -> a[1]).sum();
+        int totalLosses = counts.values().stream().mapToInt(a -> a[2]).sum();
+        int total = totalWins + totalDraws + totalLosses;
+        int overallWinRate = total > 0 ? Math.round((totalWins * 100f) / total) : 0;
+
+        return Map.of(
+                "total", total,
+                "wins", totalWins,
+                "draws", totalDraws,
+                "losses", totalLosses,
+                "winRate", overallWinRate,
+                "breakdown", breakdown
         );
     }
 

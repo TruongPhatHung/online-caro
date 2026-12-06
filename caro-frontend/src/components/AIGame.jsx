@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import Board from './Board';
 import { checkWinLocal, isBoardFullLocal, getAIMove } from '../ai/caroAI';
-import { statsApi } from '../services/api';
+import { statsApi, aiApi } from '../services/api';
 import { playSound } from '../utils/sound';
 import './GameArena.css';
 
@@ -29,6 +29,7 @@ const DIFFICULTY_LABELS = {
   easy: 'Dễ',
   medium: 'Trung bình',
   hard: 'Khó (Minimax)',
+  ultimate: 'Siêu Cấp Pro (Ultimate)',
 };
 
 export default function AIGame({ config, playerName, onLeave }) {
@@ -48,6 +49,7 @@ export default function AIGame({ config, playerName, onLeave }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
   const [replayStep, setReplayStep] = useState(null);
+  const [aiTelemetry, setAiTelemetry] = useState(null);
   const savedRef = useRef(false);
 
   const aiThinking = !winner && currentTurn === aiSymbol;
@@ -118,15 +120,42 @@ export default function AIGame({ config, playerName, onLeave }) {
   useEffect(() => {
     if (winner || currentTurn !== aiSymbol) return;
 
-    const timeout = setTimeout(() => {
+    let cancelled = false;
+    const timeout = setTimeout(async () => {
       const cloned = board.map((r) => [...r]);
-      const move = getAIMove(cloned, aiSymbol, playerSymbol, difficulty, blockTwoEnds);
+
+      if (difficulty === 'ultimate') {
+        try {
+          const res = await aiApi.getUltimateMove({
+            board: cloned,
+            aiSymbol,
+            humanSymbol: playerSymbol,
+            blockTwoEnds,
+          });
+          if (!cancelled && typeof res.row === 'number' && typeof res.col === 'number') {
+            setAiTelemetry({
+              depth: res.searchDepth,
+              nodes: res.nodesEvaluated,
+            });
+            applyMove(res.row, res.col, aiSymbol);
+            return;
+          }
+        } catch {
+          // Fallback về AI local nếu backend chưa bật
+        }
+      }
+
+      if (cancelled) return;
+      const move = getAIMove(cloned, aiSymbol, playerSymbol, difficulty === 'ultimate' ? 'hard' : difficulty, blockTwoEnds);
       if (move) {
         applyMove(move[0], move[1], aiSymbol);
       }
-    }, 260);
+    }, 220);
 
-    return () => clearTimeout(timeout);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
   }, [aiSymbol, applyMove, blockTwoEnds, board, currentTurn, difficulty, playerSymbol, winner]);
 
   const handleSquareClick = (row, col) => {
@@ -323,7 +352,11 @@ export default function AIGame({ config, playerName, onLeave }) {
                 <div className="player-name">Caro Bot ({aiSymbol})</div>
                 <div className="player-status">
                   {aiThinking
-                    ? 'Đang tính nước đi...'
+                    ? difficulty === 'ultimate'
+                      ? 'Đang phán đoán & tính VCF...'
+                      : 'Đang tính nước đi...'
+                    : aiTelemetry && difficulty === 'ultimate'
+                    ? `Độ sâu ${aiTelemetry.depth} • ${aiTelemetry.nodes} thế cờ`
                     : currentTurn === aiSymbol && !winner
                     ? 'Tới lượt Bot'
                     : 'Sẵn sàng'}
