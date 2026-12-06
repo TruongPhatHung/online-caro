@@ -20,18 +20,21 @@
   - **Xem lại trận đấu (Replay)** từng nước đi ngay sau khi kết thúc trận.
   - Tự động xử lý mất kết nối / rời phòng và dọn dẹp phòng treo trên server.
 
-### 2. Chế độ Đấu với AI (PvE)
-- **3 mức độ khó**:
-  - **Dễ**: Đánh ngẫu nhiên trong vùng lân cận các quân cờ.
-  - **Trung bình**: Đánh giá heuristic tấn công / phòng thủ (biết chặn 3, chặn 4 và chớp thời cơ thắng).
-  - **Khó**: Thuật toán **Minimax + Alpha-Beta Pruning + Transposition Table**, nhận diện thế cờ đôi (**Fork**: `4-3`, `đôi 3 mở`, `4 mở`) với ngân sách thời gian 320ms.
-- Chọn đi trước (`X`) hoặc đi sau (`O`), hỗ trợ **Gợi ý nước đi (Hint)**, **Đi lại (Undo)**, **Xem lại (Replay)**, đồng hồ trận đấu và lưu lịch sử đấu AI.
+### 2. Chế độ Đấu với AI (PvE) — 4 Cấp Độ Thông Minh
+- **Dễ (`easy`)**: Đánh ngẫu nhiên trong vùng lân cận các quân cờ đã đặt, phù hợp cho người mới làm quen.
+- **Trung bình (`medium`)**: Đánh giá heuristic tấn công/phòng thủ tại từng ô ứng viên (biết chặn nước 3, nước 4 và chớp cơ hội thắng ngay).
+- **Khó (`hard`)**: Chạy thuật toán **Minimax + Alpha-Beta Pruning + Transposition Table** ngay trên trình duyệt, nhận diện thế cờ đôi (**Fork**: `4-3`, `đôi 3 mở`, `4 mở`) với ngân sách thời gian `320ms`.
+- **Siêu Cấp Pro / Ultimate (`ultimate`)** — Xử lý trực tiếp trên **Backend Java 21** (`POST /api/ai/move`, tự động fallback về AI local nếu mất kết nối):
+  - **Phán đoán nước đi người chơi (`predictBestHumanMove`)**: Phân tích các ô tạo thế cờ nguy hiểm nhất của đối thủ để ưu tiên cướp điểm giao/phá thế trước khi người chơi kịp ra đòn.
+  - **Tìm chuỗi thắng liên hoàn (VCF — Victory by Continuous Four)**: Duyệt các chuỗi ép chiếu 4 quân liên tiếp lên tới độ sâu `8` để tung đòn kết liễu không thể đỡ.
+  - **Iterative Deepening Alpha-Beta + Transposition Table**: Tìm sâu dần (tối đa độ sâu `5` trong ngân sách `750ms`) kết hợp bảng băm trạng thái bàn cờ, đồng thời hiển thị thông số độ sâu & số thế cờ đã phân tích.
+- Hỗ trợ chọn đi trước (`X`) hoặc đi sau (`O`), **Gợi ý nước đi (Hint)**, **Đi lại (Undo)**, **Xem lại (Replay)**, đồng hồ trận đấu và lưu thống kê đấu AI.
 
 ### 3. Hệ thống Elo, Thống kê & Giao diện chuyên nghiệp
 - **Tính điểm Elo chuẩn (`K = 32`)**: Tự động tính xác suất thắng kỳ vọng theo chênh lệch Elo (hỗ trợ cả 2P & 3P) và phân hạng danh hiệu (`Grandmaster`, `Master`, `Diamond`, `Challenger`).
 - **Dashboard phân tích**:
   - **KPI Summary Strip**: Tổng trận đấu, Cao thủ xếp hạng, Elo đỉnh cao, Tỉ lệ thắng trung bình.
-  - **Biểu đồ Recharts 2 chế độ**: Phân tích *Thắng / Hòa / Thua* (BarChart gradient) và *Tỉ lệ thắng (%)* (AreaChart).
+  - **Biểu đồ Recharts 3 chế độ**: Phân tích *Thắng / Hòa / Thua* (BarChart gradient), *Tỉ lệ thắng (%)* (AreaChart) và **Thống kê Đấu với AI** theo từng cấp độ (`GET /api/stats/ai-stats`).
   - **Bảng xếp hạng Elo** với thanh tiến trình tỉ lệ thắng và **Lịch sử trận đấu** (chế độ, số nước đi, thời lượng).
 - **UI/UX Neo-Arena**:
   - Quân cờ `X`, `O`, `Y` vẽ bằng **SVG hình học**, điểm sao (Hoshi/Tengen) và hệ tọa độ `A–O` / `1–15`.
@@ -46,7 +49,7 @@
 | **Frontend** | React 19, React Router DOM 7, Vite, Axios, `@stomp/stompjs`, `sockjs-client`, `lucide-react`, `recharts`, `react-confetti` |
 | **Backend** | Java 21, Spring Boot 4.1, Spring Web, Spring WebSocket (STOMP/SockJS), Spring Data JPA, Spring Scheduling, Lombok |
 | **Database** | PostgreSQL |
-| **AI Engine** | Minimax + Alpha-Beta Pruning + Transposition Table + Fork Pattern Evaluation |
+| **AI Engine** | Backend Ultimate AI (VCF Search + Opponent Threat Prediction + Iterative Deepening Alpha-Beta) & Local Minimax |
 
 ---
 
@@ -58,14 +61,14 @@ online-caro/
 │   └── src/
 │       ├── main/java/com/carogame/backend/
 │       │   ├── config/            # Cấu hình WebSocket STOMP
-│       │   ├── controller/        # GameController, RoomController, StatsController
+│       │   ├── controller/        # GameController, RoomController, StatsController, AiController
 │       │   ├── dto/               # CreateRoomRequest, MoveMessage, ChatMessage, PlayerActionMessage...
 │       │   ├── entity/            # Player, MatchHistory (JPA)
 │       │   ├── model/             # Room
 │       │   ├── repository/        # PlayerRepository, MatchHistoryRepository
-│       │   ├── service/           # GameLogicService, RoomService, RoomTimerService, GameHistoryService
+│       │   ├── service/           # CaroAIService, GameLogicService, RoomService, RoomTimerService, GameHistoryService
 │       │   └── websocket/         # WebSocketEventListener
-│       └── test/java/...          # Unit Tests (GameLogicServiceTest, RoomServiceTest)
+│       └── test/java/...          # Unit Tests (CaroAIServiceTest, GameLogicServiceTest, RoomServiceTest)
 └── caro-frontend/                 # React + Vite Client
     └── src/
         ├── ai/                    # caroAI.js (Minimax + Alpha-Beta + Transposition)
