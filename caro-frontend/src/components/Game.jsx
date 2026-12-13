@@ -306,7 +306,7 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
         </div>
       )}
 
-      {room.winner === mySymbol && (
+      {room.seriesWinner === mySymbol && (
         <Confetti
           width={window.innerWidth}
           height={window.innerHeight}
@@ -342,12 +342,16 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
             {room.blockTwoEnds ? 'Chặn 2 đầu' : 'Tự do'}
           </span>
 
-          {(isSpectator || (room.spectators?.length || 0) > 0) && (
-            <span className="modern-badge spectator-badge" title="Số khán giả đang xem">
-              <Eye size={15} /> {room.spectators?.length || 0}{' '}
-              {isSpectator ? 'Khán giả (Bạn)' : 'Khán giả'}
+          {room.aiRoom && (
+            <span className="modern-badge">
+              Đấu AI ({room.aiDifficulty?.toUpperCase()})
             </span>
           )}
+
+          <span className="modern-badge spectator-badge" title="Số khán giả đang xem">
+            <Eye size={15} /> {room.spectators?.length || 0}{' '}
+            {isSpectator ? 'Đang xem (Bạn)' : 'Đang xem'}
+          </span>
         </div>
 
         <button
@@ -374,31 +378,71 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
           ) : room.winner ? (
             <div
               className={`result-banner modern-card ${
-                isDraw ? 'draw-banner' : room.winner === mySymbol ? 'win-banner' : 'lose-banner'
+                (room.seriesWinner || room.winner) === 'DRAW'
+                  ? 'draw-banner'
+                  : (room.seriesWinner || room.winner) === mySymbol
+                  ? 'win-banner'
+                  : 'lose-banner'
               }`}
             >
               <div className="result-title">
-                {isDraw ? (
+                {room.seriesWinner ? (
+                  room.seriesWinner === 'DRAW' ? (
+                    <>
+                      <Handshake size={26} />
+                      <span>CHUNG CUỘC HÒA ({room.scoreX || 0} - {room.scoreO || 0})!</span>
+                    </>
+                  ) : room.seriesWinner === mySymbol ? (
+                    <>
+                      <Trophy size={26} className="bounce-icon" />
+                      <span>
+                        VÔ ĐỊCH CHUNG CUỘC ({room.scoreX || 0} - {room.scoreO || 0})!
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Skull size={26} />
+                      <span>
+                        {getWinnerName(room.seriesWinner).toUpperCase()} THẮNG CHUNG CUỘC!
+                      </span>
+                    </>
+                  )
+                ) : isDraw ? (
                   <>
-                    <Handshake size={26} />
-                    <span>TRẬN ĐẤU HÒA!</span>
+                    <Handshake size={24} />
+                    <span>HIỆP {room.roundNumber || 1}/3 HÒA!</span>
                   </>
                 ) : room.winner === mySymbol ? (
                   <>
-                    <Trophy size={26} className="bounce-icon" />
-                    <span>BẠN ĐÃ CHIẾN THẮNG!</span>
+                    <Trophy size={24} className="bounce-icon" />
+                    <span>BẠN THẮNG HIỆP {room.roundNumber || 1}/3!</span>
                   </>
                 ) : (
                   <>
-                    <Skull size={26} />
-                    <span>{getWinnerName(room.winner).toUpperCase()} ĐÃ CHIẾN THẮNG!</span>
+                    <Skull size={24} />
+                    <span>
+                      {getWinnerName(room.winner).toUpperCase()} THẮNG HIỆP{' '}
+                      {room.roundNumber || 1}/3!
+                    </span>
                   </>
                 )}
               </div>
 
               {!isSpectator && (
                 <div className="rematch-controls">
-                  {room.rematchRequestedBy ? (
+                  {!room.seriesWinner ? (
+                    <button
+                      onClick={() =>
+                        sendAction('/app/game.nextRound', {
+                          roomId: room.roomId,
+                          playerName: currentPlayer,
+                        })
+                      }
+                      className="modern-btn success-btn"
+                    >
+                      <RotateCcw size={17} /> Hiệp Tiếp Theo ({(room.roundNumber || 1) + 1}/3)
+                    </button>
+                  ) : room.rematchRequestedBy ? (
                     room.rematchRequestedBy === currentPlayer ? (
                       <span className="pending-note">Đang chờ đối thủ đồng ý chơi lại...</span>
                     ) : (
@@ -582,6 +626,21 @@ export default function Game({ roomInfo, currentPlayer, onLeaveRoom }) {
 
         <aside className="arena-side-col">
           <div className="modern-card players-panel">
+            <div className="series-scoreboard">
+              <span className="series-round-pill">HIỆP {room.roundNumber || 1}/3</span>
+              <div className="series-scores">
+                <span className="score-x">X: {room.scoreX || 0}</span>
+                <span className="score-sep">—</span>
+                <span className="score-o">O: {room.scoreO || 0}</span>
+                {room.maxPlayers === 3 && (
+                  <>
+                    <span className="score-sep">—</span>
+                    <span className="score-y">Y: {room.scoreY || 0}</span>
+                  </>
+                )}
+              </div>
+            </div>
+
             {playerSlots.map((slot) => {
               const isTurn =
                 !room.winner &&

@@ -1,9 +1,9 @@
 .arena-page {
-  max-width: 1320px;
+  max-width: 1360px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
 .arena-topbar {
@@ -11,8 +11,8 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  padding: 14px 20px;
+  gap: 10px;
+  padding: 10px 18px;
 }
 
 .arena-badges {
@@ -304,3 +304,39 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* --- BEST-OF-3 SERIES SCOREBOARD --- */
+.series-scoreboard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(255, 0, 60, 0.12), rgba(0, 240, 255, 0.08));
+  border: 1px solid rgba(255, 0, 60, 0.35);
+}
+
+.series-round-pill {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+.series-scores {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.score-x { color: #00e5ff; }
+.score-o { color: #ff2e63; }
+.score-y { color: #c084fc; }
+.score-sep { color: var(--text-muted); font-size: 0.85rem; }

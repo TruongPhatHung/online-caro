@@ -48,6 +48,13 @@ export function isBoardFullLocal(board) {
   return board.every((row) => row.every((cell) => cell !== null));
 }
 
+export function isFiveBlockedBothEnds(board, row, col, symbol) {
+  return (
+    checkWinLocal(board, row, col, symbol, false) !== null &&
+    checkWinLocal(board, row, col, symbol, true) === null
+  );
+}
+
 function getCandidateMoves(board, radius = 2) {
   const size = board.length;
   const visited = new Set();

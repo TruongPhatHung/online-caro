@@ -39,6 +39,18 @@ public class RoomController {
         }
     }
 
+    @PostMapping("/create-ai")
+    public ResponseEntity<?> createAiRoom(@RequestBody Map<String, Object> payload) {
+        String playerName = payload.getOrDefault("playerName", "Người chơi").toString();
+        int boardSize = ((Number) payload.getOrDefault("boardSize", 15)).intValue();
+        boolean blockTwoEnds = Boolean.TRUE.equals(payload.get("blockTwoEnds"));
+        String difficulty = payload.getOrDefault("difficulty", "hard").toString();
+        String playerSymbol = payload.getOrDefault("playerSymbol", "X").toString();
+
+        Room room = roomService.createAiRoom(playerName, boardSize, blockTwoEnds, difficulty, playerSymbol);
+        return ResponseEntity.ok(room);
+    }
+
     @PostMapping("/join")
     public ResponseEntity<?> joinRoom(@RequestBody Map<String, Object> payload) {
         try {

@@ -20,6 +20,8 @@ public class Room {
     private int boardSize;
     private boolean blockTwoEnds;
     private int turnTimeSeconds;
+    private boolean aiRoom;
+    private String aiDifficulty;
 
     @JsonIgnore
     private String password;
@@ -41,6 +43,13 @@ public class Room {
     private String rematchRequestedBy;
     private String drawRequestedBy;
     private String undoRequestedBy;
+
+    // Best-of-3 (3 hiệp thắng 2)
+    private int roundNumber = 1;
+    private int scoreX = 0;
+    private int scoreO = 0;
+    private int scoreY = 0;
+    private String seriesWinner;
 
     private List<String> spectators = new CopyOnWriteArrayList<>();
     private List<MoveRecord> moveHistory = new ArrayList<>();
@@ -101,5 +110,14 @@ public class Room {
         this.undoRequestedBy = null;
         this.moveHistory.clear();
         touch();
+    }
+
+    public void resetSeries() {
+        this.roundNumber = 1;
+        this.scoreX = 0;
+        this.scoreO = 0;
+        this.scoreY = 0;
+        this.seriesWinner = null;
+        resetBoard();
     }
 }

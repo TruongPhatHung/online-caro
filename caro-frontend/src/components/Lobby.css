@@ -1134,3 +1134,87 @@
     max-height: 175px;
   }
 }
+
+/* --- ASUS ROG CYBER-GAMING OVERHAUL & DARK SCROLLBARS --- */
+.lobby-main::-webkit-scrollbar,
+.lobby-stats::-webkit-scrollbar,
+.table-scroll::-webkit-scrollbar,
+.open-rooms-list::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.lobby-main::-webkit-scrollbar-track,
+.lobby-stats::-webkit-scrollbar-track,
+.table-scroll::-webkit-scrollbar-track,
+.open-rooms-list::-webkit-scrollbar-track {
+  background: rgba(7, 9, 15, 0.75);
+}
+
+.lobby-main::-webkit-scrollbar-thumb,
+.lobby-stats::-webkit-scrollbar-thumb,
+.table-scroll::-webkit-scrollbar-thumb,
+.open-rooms-list::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #ff003c, #00f0ff);
+  border-radius: 999px;
+}
+
+.hero-showcase {
+  border: 1px solid rgba(255, 0, 60, 0.32);
+  background:
+    linear-gradient(125deg, rgba(255, 0, 60, 0.08) 0%, transparent 38%),
+    linear-gradient(305deg, rgba(0, 240, 255, 0.08) 0%, transparent 42%),
+    rgba(9, 13, 24, 0.88);
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+  box-shadow: 0 0 36px rgba(255, 0, 60, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.hero-showcase::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.015) 0px,
+    rgba(255, 255, 255, 0.015) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  pointer-events: none;
+}
+
+.kpi-card {
+  position: relative;
+  border: 1px solid rgba(255, 0, 60, 0.2);
+  background: linear-gradient(145deg, rgba(13, 18, 32, 0.9), rgba(8, 11, 20, 0.92));
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+}
+
+.kpi-card:hover {
+  border-color: #ff003c;
+  box-shadow: 0 0 22px rgba(255, 0, 60, 0.22);
+}
+
+.modern-card {
+  border-color: rgba(148, 163, 184, 0.16);
+  background: linear-gradient(160deg, rgba(12, 17, 30, 0.88), rgba(7, 10, 19, 0.92));
+}
+
+.action-btn {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  letter-spacing: 0.02em;
+}
+
+.chart-tab-btn.active {
+  background: linear-gradient(135deg, rgba(255, 0, 60, 0.25), rgba(0, 240, 255, 0.2));
+  border: 1px solid rgba(255, 0, 60, 0.45);
+  color: #fff;
+}
+
+.ai-charts-split {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  gap: 8px;
+}

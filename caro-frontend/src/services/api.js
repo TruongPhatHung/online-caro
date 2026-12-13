@@ -8,6 +8,7 @@ const api = axios.create({
 
 export const roomApi = {
   createRoom: (payload) => api.post('/rooms/create', payload).then((r) => r.data),
+  createAiRoom: (payload) => api.post('/rooms/create-ai', payload).then((r) => r.data),
   joinRoom: (payload) => api.post('/rooms/join', payload).then((r) => r.data),
   quickMatch: (payload) => api.post('/rooms/quick-match', payload).then((r) => r.data),
   getRoom: (roomId) => api.get(`/rooms/${roomId}`).then((r) => r.data),
@@ -24,4 +25,5 @@ export const statsApi = {
 
 export const aiApi = {
   getUltimateMove: (payload) => api.post('/ai/move', payload).then((r) => r.data),
+  learnFromLoss: (payload) => api.post('/ai/learn', payload).then((r) => r.data),
 };

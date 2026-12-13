@@ -1,9 +1,6 @@
 package com.carogame.backend.entity;
 
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
+import jakarta.persistence.*;
 import lombok.Data;
 import java.time.LocalDateTime;
 
@@ -19,8 +16,21 @@ public class MatchHistory {
     private String playerO;
     private String playerY;
     private String winner;
-    private int moveCount;
-    private long durationSeconds;
+
+    @Column(columnDefinition = "integer default 0")
+    private Integer moveCount = 0;
+
+    @Column(columnDefinition = "bigint default 0")
+    private Long durationSeconds = 0L;
+
     private String mode;
     private LocalDateTime endTime;
+
+    public int getMoveCount() {
+        return moveCount != null ? moveCount : 0;
+    }
+
+    public long getDurationSeconds() {
+        return durationSeconds != null ? durationSeconds : 0L;
+    }
 }

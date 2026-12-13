@@ -1,16 +1,15 @@
 .board-wrapper {
   width: 100%;
   max-width: 100%;
-  max-height: 78vh;
   display: flex;
+  justify-content: center;
   overflow: auto;
-  padding: 6px;
-  border-radius: 16px;
+  padding: 2px;
 }
 
 .board-wrapper::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 .board-wrapper::-webkit-scrollbar-track {
@@ -23,12 +22,15 @@
   border-radius: 999px;
 }
 
-.board-wrapper::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 189, 248, 0.6);
-}
-
 .board {
-  --cell-size: clamp(28px, 4.2vh, 38px);
+  --cell-size: clamp(
+    20px,
+    min(
+      calc((100vh - 150px) / var(--board-size)),
+      calc((100vw - 450px) / var(--board-size))
+    ),
+    42px
+  );
   margin: auto;
   display: flex;
   flex-direction: column;
@@ -38,7 +40,13 @@
   border-radius: 14px;
   box-shadow: 0 0 34px rgba(14, 165, 233, 0.18), inset 0 0 18px rgba(15, 23, 42, 0.85);
   background: linear-gradient(180deg, #070b16 0%, #050811 100%);
-  padding: 10px 14px 14px 8px;
+  padding: 8px 12px 10px 6px;
+}
+
+@media (max-width: 1024px) {
+  .board {
+    --cell-size: clamp(20px, calc(88vw / var(--board-size)), 38px);
+  }
 }
 
 .board-coords-top {

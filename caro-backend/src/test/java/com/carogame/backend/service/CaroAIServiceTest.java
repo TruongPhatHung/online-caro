@@ -39,4 +39,35 @@ class CaroAIServiceTest {
         assertTrue(move.col() == 5 || move.col() == 9);
         assertNotNull(move.predictedHumanMove());
     }
+
+    @Test
+    void detectsJumpFourThreatToWin() {
+        String[][] board = new String[15][15];
+        // O O _ O O -> đánh vào (7,7) thắng ngay
+        board[7][5] = "O";
+        board[7][6] = "O";
+        board[7][8] = "O";
+        board[7][9] = "O";
+
+        CaroAIService.AiMoveResult move = aiService.computeUltimateMove(board, "O", "X", false);
+        assertEquals(7, move.row());
+        assertEquals(7, move.col());
+    }
+
+    @Test
+    void learnsFromLostMatchToImproveFutureDefense() {
+        java.util.List<java.util.Map<String, Object>> history = java.util.List.of(
+                java.util.Map.of("row", 7, "col", 7, "symbol", "X"),
+                java.util.Map.of("row", 8, "col", 8, "symbol", "O"),
+                java.util.Map.of("row", 7, "col", 8, "symbol", "X"),
+                java.util.Map.of("row", 8, "col", 7, "symbol", "O"),
+                java.util.Map.of("row", 7, "col", 9, "symbol", "X"),
+                java.util.Map.of("row", 8, "col", 9, "symbol", "O"),
+                java.util.Map.of("row", 7, "col", 10, "symbol", "X")
+        );
+
+        int learned = aiService.learnFromLoss(15, history, "O", "X");
+        assertTrue(learned >= 1);
+        assertTrue(aiService.getLearnedLessonCount() >= 1);
+    }
 }

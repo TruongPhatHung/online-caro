@@ -1,44 +1,44 @@
-# Caro Arena — Online Multiplayer & Minimax AI
+# Caro Arena — Online Multiplayer & Self-Learning Minimax AI
 
-Ứng dụng web chơi **Cờ Caro (Gomoku / Caro Việt Nam)** thời gian thực hỗ trợ **đấu Online nhiều người chơi (PvP)** qua WebSocket STOMP và **đấu với máy tính (PvE)** sử dụng thuật toán **Minimax + Alpha-Beta Pruning + Transposition Table**.
+Ứng dụng web chơi **Cờ Caro (Gomoku / Caro Việt Nam)** thời gian thực hỗ trợ **đấu Online nhiều người chơi (PvP)** qua WebSocket STOMP và **đấu với máy tính (PvE)** sử dụng thuật toán **Minimax + Alpha-Beta Pruning + Zobrist Transposition Table + Tự học từ trận thua**, thiết kế theo phong cách **ASUS ROG Cyber-Gaming**.
 
 ---
 
 ## Tính năng nổi bật
 
-### 1. Chế độ Online Multiplayer (PvP)
+### 1. Chế độ Online Multiplayer (PvP) & Best-of-3
+- **Thể thức 3 Hiệp Thắng 2 (Best-of-3)**: Hiển thị bảng tỉ số trực tiếp (`HIỆP 1/3 • X — O`), ai thắng 2 hiệp trước vô địch chung cuộc ngay; hòa điểm sau 2 hiệp sẽ phân định ở hiệp 3.
 - **Tìm trận nhanh (Quick Match)** & **Tạo / Tham gia phòng** với mã phòng 6 ký tự, hỗ trợ **mật khẩu bảo vệ phòng** và danh sách phòng công khai tự động cập nhật.
 - **Chế độ 2 người (`X` vs `O`) & 3 người (`X` - `O` - `Y`)** trên cùng bàn cờ.
 - **Tùy chỉnh bàn cờ & luật chơi**:
-  - Kích thước: `15×15`, `20×20`, `25×25`.
+  - Kích thước: `15×15`, `20×20`, `25×25` (tự động co giãn vừa khít màn hình, không cần cuộn dọc).
   - Thời gian mỗi lượt: `30s`, `60s`, `90s`, `120s` (đồng hồ đếm ngược chuẩn xác phía **Server** bằng `ScheduledExecutorService`).
-  - Luật **Chặn 2 đầu** (Caro Việt Nam) hoặc **5 quân tự do**.
+  - Luật **Chặn 2 đầu** (Caro Việt Nam) hoặc **5 quân tự do** (kèm thông báo rõ ràng khi bị chặn 2 đầu).
 - **Tương tác trong trận đấu**:
   - **Chat trực tiếp** trong phòng đấu kèm các câu chat nhanh và thông báo hệ thống.
   - **Xin đi lại (Undo)**, **Cầu hòa**, **Xin thua**, và **Yêu cầu chơi lại (Rematch)** có xác nhận hai phía.
-  - **Chế độ Khán giả (Spectator)** vào xem trận đấu đang diễn ra.
+  - **Chế độ Khán giả (Spectator)** hiển thị icon con mắt và số lượng người đang xem theo thời gian thực.
   - **Xem lại trận đấu (Replay)** từng nước đi ngay sau khi kết thúc trận.
-  - Tự động xử lý mất kết nối / rời phòng và dọn dẹp phòng treo trên server.
 
-### 2. Chế độ Đấu với AI (PvE) — 4 Cấp Độ Thông Minh
-- **Dễ (`easy`)**: Đánh ngẫu nhiên trong vùng lân cận các quân cờ đã đặt, phù hợp cho người mới làm quen.
-- **Trung bình (`medium`)**: Đánh giá heuristic tấn công/phòng thủ tại từng ô ứng viên (biết chặn nước 3, nước 4 và chớp cơ hội thắng ngay).
-- **Khó (`hard`)**: Chạy thuật toán **Minimax + Alpha-Beta Pruning + Transposition Table** ngay trên trình duyệt, nhận diện thế cờ đôi (**Fork**: `4-3`, `đôi 3 mở`, `4 mở`) với ngân sách thời gian `320ms`.
-- **Siêu Cấp Pro / Ultimate (`ultimate`)** — Xử lý trực tiếp trên **Backend Java 21** (`POST /api/ai/move`, tự động fallback về AI local nếu mất kết nối):
-  - **Phán đoán nước đi người chơi (`predictBestHumanMove`)**: Phân tích các ô tạo thế cờ nguy hiểm nhất của đối thủ để ưu tiên cướp điểm giao/phá thế trước khi người chơi kịp ra đòn.
-  - **Tìm chuỗi thắng liên hoàn (VCF — Victory by Continuous Four)**: Duyệt các chuỗi ép chiếu 4 quân liên tiếp lên tới độ sâu `8` để tung đòn kết liễu không thể đỡ.
-  - **Iterative Deepening Alpha-Beta + Transposition Table**: Tìm sâu dần (tối đa độ sâu `5` trong ngân sách `750ms`) kết hợp bảng băm trạng thái bàn cờ, đồng thời hiển thị thông số độ sâu & số thế cờ đã phân tích.
-- Hỗ trợ chọn đi trước (`X`) hoặc đi sau (`O`), **Gợi ý nước đi (Hint)**, **Đi lại (Undo)**, **Xem lại (Replay)**, đồng hồ trận đấu và lưu thống kê đấu AI.
+### 2. Chế độ Đấu với AI (PvE) — 4 Cấp Độ & Khán giả xem AI
+- **Dễ (`easy`)**: Đánh ngẫu nhiên trong vùng lân cận các quân cờ đã đặt.
+- **Trung bình (`medium`)**: Đánh giá heuristic tấn công/phòng thủ (chặn 3, chặn 4 và chớp cơ hội thắng).
+- **Khó (`hard`)**: Chạy **Minimax + Alpha-Beta Pruning + Transposition Table** trên trình duyệt, nhận diện thế cờ đôi (`4-3`, `đôi 3 mở`).
+- **Siêu Cấp Pro / Ultimate (`ultimate`)** — Xử lý trên **Backend Java 21** (`POST /api/ai/move`, phản xạ nhanh `<= 450ms`):
+  - **Tự học từ trận thua (`POST /api/ai/learn` + bảng `AiLesson` PostgreSQL)**: Mỗi khi AI thua, hệ thống trích xuất mẫu hình `7×7` quanh 3 nước ngoặt cuối cùng của người chơi và tăng trọng số cảnh báo để các trận sau tự động phá bẫy tương tự.
+  - **Zobrist Hashing 64-bit** kết hợp **Iterative Deepening Alpha-Beta** và nhận diện quân cách quãng (**Jump-4** `XX_XX` / `X_XXX`, **Jump-3** `X_XX`).
+  - **Tìm chuỗi thắng liên hoàn (VCF)** & **Phán đoán nước đi đối thủ** (`predictBestHumanMove`) để chặn sớm Live-4 / Fork.
+- **Khán giả & Chat khi đấu AI**: Mọi trận đấu AI đều phát trực tiếp lên danh sách phòng (`POST /api/rooms/create-ai` + `/app/ai.sync`) để người khác bấm **Xem (`Eye`)** và **Chat** trực tiếp cùng người chơi; hỗ trợ thể thức **Best-of-3**, **Gợi ý (Hint)**, **Đi lại (Undo)** và **Replay**.
 
-### 3. Hệ thống Elo, Thống kê & Giao diện chuyên nghiệp
+### 3. Hệ thống Elo, Thống kê & Giao diện ASUS ROG Cyber-Gaming
 - **Tính điểm Elo chuẩn (`K = 32`)**: Tự động tính xác suất thắng kỳ vọng theo chênh lệch Elo (hỗ trợ cả 2P & 3P) và phân hạng danh hiệu (`Grandmaster`, `Master`, `Diamond`, `Challenger`).
-- **Dashboard phân tích**:
-  - **KPI Summary Strip**: Tổng trận đấu, Cao thủ xếp hạng, Elo đỉnh cao, Tỉ lệ thắng trung bình.
-  - **Biểu đồ Recharts 3 chế độ**: Phân tích *Thắng / Hòa / Thua* (BarChart gradient), *Tỉ lệ thắng (%)* (AreaChart) và **Thống kê Đấu với AI** theo từng cấp độ (`GET /api/stats/ai-stats`).
-  - **Bảng xếp hạng Elo** với thanh tiến trình tỉ lệ thắng và **Lịch sử trận đấu** (chế độ, số nước đi, thời lượng).
-- **UI/UX Neo-Arena**:
-  - Quân cờ `X`, `O`, `Y` vẽ bằng **SVG hình học**, điểm sao (Hoshi/Tengen) và hệ tọa độ `A–O` / `1–15`.
-  - CSS tách riêng theo từng component (`Lobby.css`, `Board.css`, `ChatBox.css`, `GameArena.css`), 100% icon web `lucide-react`, âm thanh Web Audio API có nút bật/tắt tiếng, hỗ trợ giữ phiên khi tải lại trang (`react-router-dom` + `sessionStorage`).
+- **Dashboard phân tích 4 chế độ (Recharts)**:
+  - **PvP W/D/L** (BarChart gradient) & **Tỉ lệ thắng (%)** (AreaChart).
+  - **Đấu với AI**: Biểu đồ cột Thắng/Hòa/Thua theo 4 cấp độ kết hợp **Donut PieChart** tổng quan.
+  - **Radar ROG (`RadarChart`)**: Đối chiếu trực tiếp 5 chỉ số giữa **Người chơi** và **Caro AI** (*Nhãn quan chiến thuật*, *Tỉ lệ đọc trận*, *Tốc độ ra đòn*, *Bản lĩnh đối đầu*, *Tỉ lệ thắng*).
+- **Giao diện ASUS ROG & Hiệu ứng động**:
+  - Sảnh chính 1 màn hình không cuộn, góc vát mecha (`clip-path`), phối màu Đỏ Crimson (`#ff003c`) + Neon Cyan (`#00f0ff`), nền Cyber-Grid động và hoạt hình **Người vs Ultimate AI** đấu trí trực quan.
+  - Quân cờ `X`, `O`, `Y` vẽ bằng **SVG hình học**, điểm sao (Hoshi/Tengen) và hệ tọa độ bàn cờ; CSS tách riêng theo từng component (`Lobby.css`, `Board.css`, `ChatBox.css`, `GameArena.css`), 100% icon web `lucide-react`.
 
 ---
 
@@ -46,10 +46,10 @@
 
 | Thành phần | Công nghệ |
 |---|---|
-| **Frontend** | React 19, React Router DOM 7, Vite, Axios, `@stomp/stompjs`, `sockjs-client`, `lucide-react`, `recharts`, `react-confetti` |
+| **Frontend** | React 19, React Router DOM 7, Vite 8, Axios, `@stomp/stompjs`, `sockjs-client`, `lucide-react`, `recharts`, `react-confetti` |
 | **Backend** | Java 21, Spring Boot 4.1, Spring Web, Spring WebSocket (STOMP/SockJS), Spring Data JPA, Spring Scheduling, Lombok |
-| **Database** | PostgreSQL |
-| **AI Engine** | Backend Ultimate AI (VCF Search + Opponent Threat Prediction + Iterative Deepening Alpha-Beta) & Local Minimax |
+| **Database** | PostgreSQL (`Player`, `MatchHistory`, `AiLesson`) |
+| **AI Engine** | Backend Ultimate AI (Zobrist Alpha-Beta + VCF + Jump-4/3 + Self-Learning `AiLesson`) & Local Minimax |
 
 ---
 
@@ -63,19 +63,19 @@ online-caro/
 │       │   ├── config/            # Cấu hình WebSocket STOMP
 │       │   ├── controller/        # GameController, RoomController, StatsController, AiController
 │       │   ├── dto/               # CreateRoomRequest, MoveMessage, ChatMessage, PlayerActionMessage...
-│       │   ├── entity/            # Player, MatchHistory (JPA)
-│       │   ├── model/             # Room
-│       │   ├── repository/        # PlayerRepository, MatchHistoryRepository
+│       │   ├── entity/            # Player, MatchHistory, AiLesson (JPA)
+│       │   ├── model/             # Room (Best-of-3, AI live room, moveHistory)
+│       │   ├── repository/        # PlayerRepository, MatchHistoryRepository, AiLessonRepository
 │       │   ├── service/           # CaroAIService, GameLogicService, RoomService, RoomTimerService, GameHistoryService
 │       │   └── websocket/         # WebSocketEventListener
 │       └── test/java/...          # Unit Tests (CaroAIServiceTest, GameLogicServiceTest, RoomServiceTest)
 └── caro-frontend/                 # React + Vite Client
     └── src/
-        ├── ai/                    # caroAI.js (Minimax + Alpha-Beta + Transposition)
+        ├── ai/                    # caroAI.js (Local Minimax + Alpha-Beta + Transposition)
         ├── components/            # Lobby (+Lobby.css), Game, AIGame (+GameArena.css), Board (+Board.css), ChatBox (+ChatBox.css)
         ├── services/              # api.js (Axios)
         ├── utils/                 # sound.js (Web Audio API)
-        ├── App.jsx                # Routing (/ , /room/:roomId , /ai)
+        ├── App.jsx                # Routing (/ , /room/:roomId , /ai) & per-tab sessionStorage
         └── config.js              # Cấu hình URL Backend / WebSocket
 ```
 
@@ -116,7 +116,7 @@ Truy cập ứng dụng tại `http://localhost:5173`.
 ```bash
 # Backend unit tests
 cd caro-backend
-.\mvnw.cmd test "-Dtest=GameLogicServiceTest,RoomServiceTest"
+.\mvnw.cmd test "-Dtest=CaroAIServiceTest,GameLogicServiceTest,RoomServiceTest"
 
 # Frontend lint & production build
 cd caro-frontend

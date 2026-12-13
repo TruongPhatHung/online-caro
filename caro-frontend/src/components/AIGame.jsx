@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { Stomp } from '@stomp/stompjs';
+import SockJS from 'sockjs-client';
 import Confetti from 'react-confetti';
 import {
   Bot,
@@ -18,10 +20,21 @@ import {
   SkipBack,
   SkipForward,
   Lightbulb,
+  Eye,
+  Copy,
+  Check,
+  Info,
 } from 'lucide-react';
 import Board from './Board';
-import { checkWinLocal, isBoardFullLocal, getAIMove } from '../ai/caroAI';
-import { statsApi, aiApi } from '../services/api';
+import ChatBox from './ChatBox';
+import {
+  checkWinLocal,
+  isBoardFullLocal,
+  isFiveBlockedBothEnds,
+  getAIMove,
+} from '../ai/caroAI';
+import { statsApi, aiApi, roomApi } from '../services/api';
+import { WS_URL } from '../config';
 import { playSound } from '../utils/sound';
 import './GameArena.css';
 
@@ -36,8 +49,10 @@ export default function AIGame({ config, playerName, onLeave }) {
   const { boardSize, difficulty, playerSymbol, blockTwoEnds } = config;
   const aiSymbol = playerSymbol === 'X' ? 'O' : 'X';
 
-  const createEmptyBoard = () =>
-    Array.from({ length: boardSize }, () => Array(boardSize).fill(null));
+  const createEmptyBoard = useCallback(
+    () => Array.from({ length: boardSize }, () => Array(boardSize).fill(null)),
+    [boardSize]
+  );
 
   const [board, setBoard] = useState(createEmptyBoard);
   const [currentTurn, setCurrentTurn] = useState('X');
@@ -50,9 +65,122 @@ export default function AIGame({ config, playerName, onLeave }) {
   const [muted, setMuted] = useState(false);
   const [replayStep, setReplayStep] = useState(null);
   const [aiTelemetry, setAiTelemetry] = useState(null);
+  const [roundNumber, setRoundNumber] = useState(1);
+  const [playerScore, setPlayerScore] = useState(0);
+  const [aiScore, setAiScore] = useState(0);
+  const [seriesWinner, setSeriesWinner] = useState(null);
+  const [liveRoomId, setLiveRoomId] = useState(null);
+  const [spectatorsCount, setSpectatorsCount] = useState(0);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [copied, setCopied] = useState(false);
+  const [notice, setNotice] = useState(null);
+
   const savedRef = useRef(false);
+  const stompClientRef = useRef(null);
+  const liveRoomIdRef = useRef(null);
+  const noticeTimerRef = useRef(null);
+
+  const showNotice = useCallback((msg) => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    setNotice(msg);
+    noticeTimerRef.current = setTimeout(() => setNotice(null), 4000);
+  }, []);
 
   const aiThinking = !winner && currentTurn === aiSymbol;
+
+  // Đăng ký phòng AI live để khán giả có thể vào xem & chat
+  useEffect(() => {
+    let cancelled = false;
+    let client = null;
+
+    roomApi
+      .createAiRoom({
+        playerName,
+        boardSize,
+        blockTwoEnds,
+        difficulty,
+        playerSymbol,
+      })
+      .then((room) => {
+        if (cancelled) return;
+        setLiveRoomId(room.roomId);
+        liveRoomIdRef.current = room.roomId;
+
+        const socket = new SockJS(WS_URL);
+        client = Stomp.over(socket);
+        client.debug = () => {};
+
+        client.connect({}, () => {
+          if (cancelled) {
+            try {
+              client.disconnect();
+            } catch {
+              // ignore
+            }
+            return;
+          }
+          stompClientRef.current = client;
+          client.send(
+            '/app/game.register',
+            {},
+            JSON.stringify({ roomId: room.roomId, playerName })
+          );
+
+          client.subscribe(`/topic/room/${room.roomId}`, (msg) => {
+            if (cancelled) return;
+            const updated = JSON.parse(msg.body);
+            setSpectatorsCount(updated.spectators?.length || 0);
+          });
+
+          client.subscribe(`/topic/room/${room.roomId}/chat`, (msg) => {
+            if (cancelled) return;
+            const chatMsg = JSON.parse(msg.body);
+            setChatMessages((prev) => [...prev, chatMsg]);
+          });
+        });
+      })
+      .catch(() => {
+        // Offline standalone vẫn chơi AI bình thường
+      });
+
+    return () => {
+      cancelled = true;
+      if (stompClientRef.current && stompClientRef.current.connected && liveRoomIdRef.current) {
+        try {
+          stompClientRef.current.send(
+            '/app/game.leave',
+            {},
+            JSON.stringify({ roomId: liveRoomIdRef.current, playerName })
+          );
+          stompClientRef.current.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+      stompClientRef.current = null;
+    };
+  }, [boardSize, blockTwoEnds, difficulty, playerName, playerSymbol]);
+
+  const syncToSpectators = useCallback(
+    (nextBoard, nextTurn, nextWinner, nextWinLine, nextLastMove, nextMoveCount) => {
+      if (stompClientRef.current && stompClientRef.current.connected && liveRoomIdRef.current) {
+        stompClientRef.current.send(
+          '/app/ai.sync',
+          {},
+          JSON.stringify({
+            roomId: liveRoomIdRef.current,
+            board: nextBoard,
+            currentTurn: nextTurn,
+            winner: nextWinner,
+            winningLine: nextWinLine,
+            lastMove: nextLastMove,
+            moveCount: nextMoveCount,
+          })
+        );
+      }
+    },
+    []
+  );
 
   const saveMatch = useCallback(
     (winSymbol, totalMoves) => {
@@ -78,35 +206,88 @@ export default function AIGame({ config, playerName, onLeave }) {
     [difficulty, elapsedSeconds, playerName, playerSymbol]
   );
 
+  // Xử lý nước đi đồng bộ & thuần khiết (không gọi setState lồng trong updater)
   const applyMove = useCallback(
-    (row, col, symbol) => {
+    (row, col, symbol, baseBoard = board, baseCount = moveHistory.length) => {
+      if (baseBoard[row][col] !== null) return;
+
+      const nextBoard = baseBoard.map((r) => [...r]);
+      nextBoard[row][col] = symbol;
+      const nextCount = baseCount + 1;
+      const nextLast = [row, col];
+      const nextHistory = [...moveHistory, { row, col, symbol }];
+
       setHintCell(null);
-      setBoard((prev) => {
-        const next = prev.map((r) => [...r]);
-        if (next[row][col] !== null) return prev;
-        next[row][col] = symbol;
+      setBoard(nextBoard);
+      setLastMove(nextLast);
+      setMoveHistory(nextHistory);
 
-        const winLine = checkWinLocal(next, row, col, symbol, blockTwoEnds);
-        if (winLine) {
-          setWinner(symbol);
-          setWinningLine(winLine);
-          playSound(symbol === playerSymbol ? 'win' : 'lose', muted);
-          saveMatch(symbol, moveHistory.length + 1);
-        } else if (isBoardFullLocal(next)) {
-          setWinner('DRAW');
-          playSound('notify', muted);
-          saveMatch('DRAW', moveHistory.length + 1);
-        } else {
-          playSound('move', muted);
-          setCurrentTurn(symbol === 'X' ? 'O' : 'X');
+      const winLine = checkWinLocal(nextBoard, row, col, symbol, blockTwoEnds);
+      if (winLine) {
+        const nextPScore = symbol === playerSymbol ? playerScore + 1 : playerScore;
+        const nextAScore = symbol === aiSymbol ? aiScore + 1 : aiScore;
+        if (symbol === playerSymbol) setPlayerScore(nextPScore);
+        else setAiScore(nextAScore);
+
+        let nextSeriesWin = null;
+        if (nextPScore >= 2) nextSeriesWin = playerSymbol;
+        else if (nextAScore >= 2) nextSeriesWin = aiSymbol;
+        else if (roundNumber >= 3) {
+          nextSeriesWin =
+            nextPScore > nextAScore ? playerSymbol : nextAScore > nextPScore ? aiSymbol : 'DRAW';
         }
-        return next;
-      });
+        if (nextSeriesWin) setSeriesWinner(nextSeriesWin);
 
-      setLastMove([row, col]);
-      setMoveHistory((prev) => [...prev, { row, col, symbol }]);
+        setWinner(symbol);
+        setWinningLine(winLine);
+        playSound(symbol === playerSymbol ? 'win' : 'lose', muted);
+        saveMatch(symbol, nextCount);
+        syncToSpectators(nextBoard, symbol, symbol, winLine, nextLast, nextCount);
+
+        // Nếu người chơi thắng AI, gửi lịch sử ván đấu để AI rút kinh nghiệm
+        if (symbol === playerSymbol) {
+          aiApi
+            .learnFromLoss({
+              boardSize,
+              moveHistory: nextHistory,
+              aiSymbol,
+              humanSymbol: playerSymbol,
+            })
+            .then((res) => {
+              if (res?.learned > 0) {
+                showNotice(
+                  `AI Siêu Cấp Pro đã rút kinh nghiệm ${res.learned} nước ngoặt từ ván thua này (Tổng: ${res.totalLessons} mẫu)!`
+                );
+              }
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+
+      if (blockTwoEnds && isFiveBlockedBothEnds(nextBoard, row, col, symbol)) {
+        showNotice('5 quân liên tiếp đã bị chặn 2 đầu — chưa tính thắng (Luật Caro VN)!');
+      }
+
+      if (isBoardFullLocal(nextBoard)) {
+        if (roundNumber >= 3) {
+          const nextSeriesWin =
+            playerScore > aiScore ? playerSymbol : aiScore > playerScore ? aiSymbol : 'DRAW';
+          setSeriesWinner(nextSeriesWin);
+        }
+        setWinner('DRAW');
+        playSound('notify', muted);
+        saveMatch('DRAW', nextCount);
+        syncToSpectators(nextBoard, symbol, 'DRAW', null, nextLast, nextCount);
+        return;
+      }
+
+      const nextTurn = symbol === 'X' ? 'O' : 'X';
+      playSound('move', muted);
+      setCurrentTurn(nextTurn);
+      syncToSpectators(nextBoard, nextTurn, null, null, nextLast, nextCount);
     },
-    [blockTwoEnds, moveHistory.length, muted, playerSymbol, saveMatch]
+    [aiScore, aiSymbol, blockTwoEnds, board, boardSize, moveHistory, muted, playerScore, playerSymbol, roundNumber, saveMatch, showNotice, syncToSpectators]
   );
 
   useEffect(() => {
@@ -136,8 +317,9 @@ export default function AIGame({ config, playerName, onLeave }) {
             setAiTelemetry({
               depth: res.searchDepth,
               nodes: res.nodesEvaluated,
+              lessons: res.learnedLessons || 0,
             });
-            applyMove(res.row, res.col, aiSymbol);
+            applyMove(res.row, res.col, aiSymbol, cloned, moveHistory.length);
             return;
           }
         } catch {
@@ -146,23 +328,29 @@ export default function AIGame({ config, playerName, onLeave }) {
       }
 
       if (cancelled) return;
-      const move = getAIMove(cloned, aiSymbol, playerSymbol, difficulty === 'ultimate' ? 'hard' : difficulty, blockTwoEnds);
+      const move = getAIMove(
+        cloned,
+        aiSymbol,
+        playerSymbol,
+        difficulty === 'ultimate' ? 'hard' : difficulty,
+        blockTwoEnds
+      );
       if (move) {
-        applyMove(move[0], move[1], aiSymbol);
+        applyMove(move[0], move[1], aiSymbol, cloned, moveHistory.length);
       }
-    }, 220);
+    }, difficulty === 'ultimate' ? 40 : 180);
 
     return () => {
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [aiSymbol, applyMove, blockTwoEnds, board, currentTurn, difficulty, playerSymbol, winner]);
+  }, [aiSymbol, applyMove, blockTwoEnds, board, currentTurn, difficulty, moveHistory.length, playerSymbol, winner]);
 
   const handleSquareClick = (row, col) => {
     if (winner || aiThinking || currentTurn !== playerSymbol || board[row][col] !== null) {
       return;
     }
-    applyMove(row, col, playerSymbol);
+    applyMove(row, col, playerSymbol, board, moveHistory.length);
   };
 
   const handleHint = () => {
@@ -182,17 +370,23 @@ export default function AIGame({ config, playerName, onLeave }) {
     trimmed.forEach((m) => {
       rebuilt[m.row][m.col] = m.symbol;
     });
-    const last = trimmed.length > 0 ? [trimmed[trimmed.length - 1].row, trimmed[trimmed.length - 1].col] : null;
+    const last =
+      trimmed.length > 0
+        ? [trimmed[trimmed.length - 1].row, trimmed[trimmed.length - 1].col]
+        : null;
     setBoard(rebuilt);
     setMoveHistory(trimmed);
     setLastMove(last);
     setHintCell(null);
     setCurrentTurn(playerSymbol);
+    syncToSpectators(rebuilt, playerSymbol, null, null, last, trimmed.length);
   };
 
-  const handleReset = () => {
+  const handleNextRound = () => {
     savedRef.current = false;
-    setBoard(createEmptyBoard());
+    const fresh = createEmptyBoard();
+    setRoundNumber((r) => r + 1);
+    setBoard(fresh);
     setCurrentTurn('X');
     setWinner(null);
     setWinningLine(null);
@@ -201,6 +395,48 @@ export default function AIGame({ config, playerName, onLeave }) {
     setMoveHistory([]);
     setElapsedSeconds(0);
     setReplayStep(null);
+    syncToSpectators(fresh, 'X', null, null, null, 0);
+  };
+
+  const handleReset = () => {
+    savedRef.current = false;
+    const fresh = createEmptyBoard();
+    setRoundNumber(1);
+    setPlayerScore(0);
+    setAiScore(0);
+    setSeriesWinner(null);
+    setBoard(fresh);
+    setCurrentTurn('X');
+    setWinner(null);
+    setWinningLine(null);
+    setLastMove(null);
+    setHintCell(null);
+    setMoveHistory([]);
+    setElapsedSeconds(0);
+    setReplayStep(null);
+    setAiTelemetry(null);
+    syncToSpectators(fresh, 'X', null, null, null, 0);
+  };
+
+  const handleSendChat = (content) => {
+    if (stompClientRef.current && stompClientRef.current.connected && liveRoomIdRef.current) {
+      stompClientRef.current.send(
+        '/app/game.chat',
+        {},
+        JSON.stringify({
+          roomId: liveRoomIdRef.current,
+          sender: playerName,
+          content,
+        })
+      );
+    }
+  };
+
+  const handleCopyRoomId = () => {
+    if (!liveRoomId) return;
+    navigator.clipboard?.writeText(liveRoomId);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
   };
 
   const isReplaying = Boolean(winner) && replayStep !== null && moveHistory.length > 0;
@@ -226,8 +462,24 @@ export default function AIGame({ config, playerName, onLeave }) {
 
   return (
     <div className="arena-page">
-      {winner === playerSymbol && (
-        <Confetti width={window.innerWidth} height={window.innerHeight} recycle={false} numberOfPieces={400} />
+      {notice && (
+        <div className="toast-container">
+          <div className="toast-card info">
+            <div className="toast-icon">
+              <Info size={18} />
+            </div>
+            <span className="toast-message">{notice}</span>
+          </div>
+        </div>
+      )}
+
+      {seriesWinner === playerSymbol && (
+        <Confetti
+          width={window.innerWidth}
+          height={window.innerHeight}
+          recycle={false}
+          numberOfPieces={400}
+        />
       )}
 
       <header className="arena-topbar modern-card">
@@ -236,11 +488,26 @@ export default function AIGame({ config, playerName, onLeave }) {
         </button>
 
         <div className="arena-badges">
+          {liveRoomId && (
+            <button
+              className="modern-badge copy-badge"
+              onClick={handleCopyRoomId}
+              title="Sao chép mã phòng cho khán giả vào xem"
+            >
+              <span>
+                Phòng AI: <strong>{liveRoomId}</strong>
+              </span>
+              {copied ? <Check size={14} className="text-win" /> : <Copy size={14} />}
+            </button>
+          )}
           <span className="modern-badge">
-            <Bot size={16} /> Chế độ AI: {DIFFICULTY_LABELS[difficulty]}
+            <Bot size={16} /> {DIFFICULTY_LABELS[difficulty]}
           </span>
           <span className="modern-badge">
             <Layers size={16} /> {boardSize}x{boardSize} • {blockTwoEnds ? 'Chặn 2 đầu' : 'Tự do'}
+          </span>
+          <span className="modern-badge spectator-badge" title="Số khán giả đang xem">
+            <Eye size={15} /> {spectatorsCount} Đang xem
           </span>
         </div>
 
@@ -258,40 +525,72 @@ export default function AIGame({ config, playerName, onLeave }) {
           {winner && (
             <div
               className={`result-banner modern-card ${
-                winner === playerSymbol ? 'win-banner' : winner === 'DRAW' ? 'draw-banner' : 'lose-banner'
+                winner === playerSymbol
+                  ? 'win-banner'
+                  : winner === 'DRAW'
+                  ? 'draw-banner'
+                  : 'lose-banner'
               }`}
             >
               <div className="result-title">
-                {winner === playerSymbol ? (
+                {seriesWinner ? (
+                  seriesWinner === playerSymbol ? (
+                    <>
+                      <Trophy size={26} className="bounce-icon" />
+                      <span>VÔ ĐỊCH CHUNG CUỘC ({playerScore} - {aiScore})!</span>
+                    </>
+                  ) : seriesWinner === 'DRAW' ? (
+                    <>
+                      <Handshake size={26} />
+                      <span>CHUNG CUỘC HÒA ({playerScore} - {aiScore})!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Skull size={26} />
+                      <span>AI THẮNG CHUNG CUỘC ({aiScore} - {playerScore})!</span>
+                    </>
+                  )
+                ) : winner === playerSymbol ? (
                   <>
-                    <Trophy size={26} className="bounce-icon" />
-                    <span>CHIẾN THẮNG! BẠN ĐÃ ĐÁNH BẠI AI!</span>
+                    <Trophy size={24} className="bounce-icon" />
+                    <span>BẠN THẮNG HIỆP {roundNumber}/3!</span>
                   </>
                 ) : winner === 'DRAW' ? (
                   <>
-                    <Handshake size={26} />
-                    <span>HÒA NHAU! TRẬN ĐẤU CÂN TÀI CÂN SỨC!</span>
+                    <Handshake size={24} />
+                    <span>HIỆP {roundNumber}/3 HÒA!</span>
                   </>
                 ) : (
                   <>
-                    <Skull size={26} />
-                    <span>AI ĐÃ CHIẾN THẮNG! THỬ LẠI NHÉ!</span>
+                    <Skull size={24} />
+                    <span>AI THẮNG HIỆP {roundNumber}/3!</span>
                   </>
                 )}
               </div>
-              <button className="modern-btn success-btn" onClick={handleReset}>
-                <RotateCcw size={17} /> Chơi Lại Ngay
-              </button>
+              {!seriesWinner ? (
+                <button className="modern-btn success-btn" onClick={handleNextRound}>
+                  <RotateCcw size={17} /> Hiệp Tiếp Theo ({roundNumber + 1}/3)
+                </button>
+              ) : (
+                <button className="modern-btn success-btn" onClick={handleReset}>
+                  <RotateCcw size={17} /> Đấu Loạt Mới
+                </button>
+              )}
             </div>
           )}
 
           {winner && moveHistory.length > 0 && (
             <div className="replay-bar modern-card">
               <span className="replay-label">
-                Xem lại ({replayStep === null ? moveHistory.length : replayStep}/{moveHistory.length} nước)
+                Xem lại ({replayStep === null ? moveHistory.length : replayStep}/
+                {moveHistory.length} nước)
               </span>
               <div className="replay-buttons">
-                <button className="modern-btn ghost-btn" onClick={() => setReplayStep(0)} title="Về đầu trận">
+                <button
+                  className="modern-btn ghost-btn"
+                  onClick={() => setReplayStep(0)}
+                  title="Về đầu trận"
+                >
                   <SkipBack size={15} />
                 </button>
                 <button
@@ -314,7 +613,11 @@ export default function AIGame({ config, playerName, onLeave }) {
                 >
                   <ChevronRight size={15} />
                 </button>
-                <button className="modern-btn ghost-btn" onClick={() => setReplayStep(null)} title="Về cuối trận">
+                <button
+                  className="modern-btn ghost-btn"
+                  onClick={() => setReplayStep(null)}
+                  title="Về cuối trận"
+                >
                   <SkipForward size={15} />
                 </button>
               </div>
@@ -334,6 +637,15 @@ export default function AIGame({ config, playerName, onLeave }) {
 
         <aside className="arena-side-col">
           <div className="modern-card players-panel">
+            <div className="series-scoreboard">
+              <span className="series-round-pill">HIỆP {roundNumber}/3</span>
+              <div className="series-scores">
+                <span className="score-x">Bạn: {playerScore}</span>
+                <span className="score-sep">—</span>
+                <span className="score-o">Bot: {aiScore}</span>
+              </div>
+            </div>
+
             <div className={`player-card ${currentTurn === playerSymbol && !winner ? 'active-turn' : ''}`}>
               <div className={`player-avatar symbol-${playerSymbol.toLowerCase()}`}>{playerSymbol}</div>
               <div className="player-meta">
@@ -356,7 +668,7 @@ export default function AIGame({ config, playerName, onLeave }) {
                       ? 'Đang phán đoán & tính VCF...'
                       : 'Đang tính nước đi...'
                     : aiTelemetry && difficulty === 'ultimate'
-                    ? `Độ sâu ${aiTelemetry.depth} • ${aiTelemetry.nodes} thế cờ`
+                    ? `Sâu ${aiTelemetry.depth} • ${aiTelemetry.nodes} thế • ${aiTelemetry.lessons} kinh nghiệm`
                     : currentTurn === aiSymbol && !winner
                     ? 'Tới lượt Bot'
                     : 'Sẵn sàng'}
@@ -398,6 +710,12 @@ export default function AIGame({ config, playerName, onLeave }) {
               </button>
             </div>
           </div>
+
+          <ChatBox
+            messages={chatMessages}
+            onSendMessage={handleSendChat}
+            currentPlayer={playerName}
+          />
         </aside>
       </div>
     </div>

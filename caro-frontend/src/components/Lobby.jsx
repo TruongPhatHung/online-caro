@@ -32,6 +32,14 @@ import {
   Bar,
   AreaChart,
   Area,
+  RadarChart,
+  Radar,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  PieChart,
+  Pie,
+  Cell,
   XAxis,
   YAxis,
   Tooltip,
@@ -213,6 +221,13 @@ function Lobby({ onRoomJoined, onStartAI }) {
       { name: 'Khó', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
       { name: 'Siêu Cấp Pro', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
     ],
+    radar: [
+      { metric: 'Nhãn quan chiến thuật', player: 0, ai: 0 },
+      { metric: 'Tỉ lệ đọc trận', player: 0, ai: 0 },
+      { metric: 'Tốc độ ra đòn', player: 0, ai: 0 },
+      { metric: 'Bản lĩnh đối đầu', player: 0, ai: 0 },
+      { metric: 'Tỉ lệ thắng', player: 0, ai: 0 },
+    ],
   });
   const [summary, setSummary] = useState({
     totalMatches: 0,
@@ -263,8 +278,12 @@ function Lobby({ onRoomJoined, onStartAI }) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchLobbyData();
-    const interval = setInterval(fetchOpenRooms, 5000);
-    return () => clearInterval(interval);
+    const roomsInterval = setInterval(fetchOpenRooms, 5000);
+    const statsInterval = setInterval(fetchLobbyData, 15000);
+    return () => {
+      clearInterval(roomsInterval);
+      clearInterval(statsInterval);
+    };
   }, [fetchLobbyData, fetchOpenRooms]);
 
   const handleCreateRoom = async () => {
@@ -345,6 +364,20 @@ function Lobby({ onRoomJoined, onStartAI }) {
     winRate: calcWinRateNum(p),
     elo: p.elo ?? 1000,
   }));
+
+  const aiPieData = [
+    { name: 'Thắng', value: aiStats.wins || 0, color: '#00f0ff' },
+    { name: 'Hòa', value: aiStats.draws || 0, color: '#fbbf24' },
+    { name: 'Thua', value: aiStats.losses || 0, color: '#ff003c' },
+  ].filter((d) => d.value > 0);
+
+  const radarData = aiStats.radar && aiStats.radar.length > 0 ? aiStats.radar : [
+    { metric: 'Nhãn quan chiến thuật', player: 0, ai: 0 },
+    { metric: 'Tỉ lệ đọc trận', player: 0, ai: 0 },
+    { metric: 'Tốc độ ra đòn', player: 0, ai: 0 },
+    { metric: 'Bản lĩnh đối đầu', player: 0, ai: 0 },
+    { metric: 'Tỉ lệ thắng', player: 0, ai: 0 },
+  ];
 
   return (
     <div className="lobby-page">
@@ -558,7 +591,9 @@ function Lobby({ onRoomJoined, onStartAI }) {
                         <div>
                           <div className="open-room-id">
                             {r.hasPassword && <Lock size={13} className="text-draw" />}
+                            {r.aiRoom && <Bot size={13} className="text-primary" />}
                             <strong>{r.roomId}</strong> • {r.host}
+                            {r.aiRoom && <span className="mode-pill">AI {r.aiDifficulty}</span>}
                           </div>
                           <div className="open-room-meta">
                             {r.activePlayers}/{r.maxPlayers} người • {r.boardSize}x{r.boardSize}
@@ -702,8 +737,12 @@ function Lobby({ onRoomJoined, onStartAI }) {
                 <TrendingUp size={18} />
               </div>
               <div>
-                <div className="kpi-label">Tỉ lệ thắng TB</div>
-                <div className="kpi-value">{summary.avgWinRate}%</div>
+                <div className="kpi-label">
+                  {summary.totalPlayers > 0 ? 'Tỉ lệ thắng PvP' : 'Tỉ lệ thắng AI'}
+                </div>
+                <div className="kpi-value">
+                  {summary.totalPlayers > 0 ? summary.avgWinRate : aiStats.winRate}%
+                </div>
               </div>
             </div>
           </div>
@@ -714,6 +753,8 @@ function Lobby({ onRoomJoined, onStartAI }) {
                 <BarChart3 size={20} className="text-primary" />{' '}
                 {chartTab === 'ai'
                   ? `Thống Kê Đấu AI (${aiStats.total} trận • Thắng ${aiStats.winRate}%)`
+                  : chartTab === 'radar'
+                  ? 'Radar Phân Tích Chiến Thuật'
                   : 'Phân Tích Hiệu Suất Cao Thủ'}
               </h3>
               <div className="chart-tabs">
@@ -722,14 +763,14 @@ function Lobby({ onRoomJoined, onStartAI }) {
                   className={`chart-tab-btn ${chartTab === 'wdl' ? 'active' : ''}`}
                   onClick={() => setChartTab('wdl')}
                 >
-                  Thắng / Hòa / Thua
+                  PvP W/D/L
                 </button>
                 <button
                   type="button"
                   className={`chart-tab-btn ${chartTab === 'winrate' ? 'active' : ''}`}
                   onClick={() => setChartTab('winrate')}
                 >
-                  Tỉ lệ thắng (%)
+                  Tỉ lệ (%)
                 </button>
                 <button
                   type="button"
@@ -738,84 +779,141 @@ function Lobby({ onRoomJoined, onStartAI }) {
                 >
                   Đấu với AI
                 </button>
+                <button
+                  type="button"
+                  className={`chart-tab-btn ${chartTab === 'radar' ? 'active' : ''}`}
+                  onClick={() => setChartTab('radar')}
+                >
+                  Radar ROG
+                </button>
               </div>
             </div>
 
             <div className="chart-box">
-              <ResponsiveContainer>
-                {chartTab === 'wdl' ? (
-                  <BarChart data={chartData}>
-                    <defs>
-                      <linearGradient id="gradWin" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#2ed573" stopOpacity={0.95} />
-                        <stop offset="100%" stopColor="#059669" stopOpacity={0.65} />
-                      </linearGradient>
-                      <linearGradient id="gradDraw" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#fbbf24" stopOpacity={0.95} />
-                        <stop offset="100%" stopColor="#d97706" stopOpacity={0.65} />
-                      </linearGradient>
-                      <linearGradient id="gradLoss" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#ff4757" stopOpacity={0.95} />
-                        <stop offset="100%" stopColor="#be123c" stopOpacity={0.65} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" vertical={false} />
-                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} />
-                    <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} tickLine={false} axisLine={false} />
-                    <Tooltip content={<CustomChartTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
-                    <Legend />
-                    <Bar dataKey="Thắng" fill="url(#gradWin)" radius={[5, 5, 0, 0]} barSize={18} />
-                    <Bar dataKey="Hòa" fill="url(#gradDraw)" radius={[5, 5, 0, 0]} barSize={18} />
-                    <Bar dataKey="Thua" fill="url(#gradLoss)" radius={[5, 5, 0, 0]} barSize={18} />
-                  </BarChart>
-                ) : chartTab === 'ai' ? (
-                  <BarChart data={aiStats.breakdown}>
-                    <defs>
-                      <linearGradient id="gradAiWin" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#00e5ff" stopOpacity={0.95} />
-                        <stop offset="100%" stopColor="#0284c7" stopOpacity={0.65} />
-                      </linearGradient>
-                      <linearGradient id="gradAiDraw" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#fbbf24" stopOpacity={0.95} />
-                        <stop offset="100%" stopColor="#d97706" stopOpacity={0.65} />
-                      </linearGradient>
-                      <linearGradient id="gradAiLoss" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#ff2e63" stopOpacity={0.95} />
-                        <stop offset="100%" stopColor="#be123c" stopOpacity={0.65} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" vertical={false} />
-                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} />
-                    <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} tickLine={false} axisLine={false} />
-                    <Tooltip content={<CustomChartTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
-                    <Legend />
-                    <Bar dataKey="Thắng" fill="url(#gradAiWin)" radius={[5, 5, 0, 0]} barSize={20} />
-                    <Bar dataKey="Hòa" fill="url(#gradAiDraw)" radius={[5, 5, 0, 0]} barSize={20} />
-                    <Bar dataKey="Thua" fill="url(#gradAiLoss)" radius={[5, 5, 0, 0]} barSize={20} />
-                  </BarChart>
-                ) : (
-                  <AreaChart data={chartData}>
-                    <defs>
-                      <linearGradient id="gradRate" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#00e5ff" stopOpacity={0.45} />
-                        <stop offset="95%" stopColor="#00e5ff" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" vertical={false} />
-                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} />
-                    <YAxis stroke="#94a3b8" fontSize={12} domain={[0, 100]} tickLine={false} axisLine={false} />
-                    <Tooltip content={<CustomChartTooltip />} />
-                    <Area
-                      type="monotone"
-                      dataKey="winRate"
-                      name="Tỉ lệ thắng"
-                      stroke="#00e5ff"
-                      strokeWidth={2.5}
-                      fill="url(#gradRate)"
-                    />
-                  </AreaChart>
-                )}
-              </ResponsiveContainer>
+              {chartTab === 'ai' ? (
+                <div className="ai-charts-split">
+                  <ResponsiveContainer width="66%" height="100%">
+                    <BarChart data={aiStats.breakdown}>
+                      <defs>
+                        <linearGradient id="gradAiWin" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#00f0ff" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#0284c7" stopOpacity={0.65} />
+                        </linearGradient>
+                        <linearGradient id="gradAiDraw" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#fbbf24" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#d97706" stopOpacity={0.65} />
+                        </linearGradient>
+                        <linearGradient id="gradAiLoss" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#ff003c" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#9f1239" stopOpacity={0.65} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" vertical={false} />
+                      <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} tickLine={false} />
+                      <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} tickLine={false} axisLine={false} />
+                      <Tooltip content={<CustomChartTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
+                      <Legend />
+                      <Bar dataKey="Thắng" fill="url(#gradAiWin)" radius={[4, 4, 0, 0]} barSize={16} />
+                      <Bar dataKey="Hòa" fill="url(#gradAiDraw)" radius={[4, 4, 0, 0]} barSize={16} />
+                      <Bar dataKey="Thua" fill="url(#gradAiLoss)" radius={[4, 4, 0, 0]} barSize={16} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                  <ResponsiveContainer width="34%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={aiPieData.length > 0 ? aiPieData : [{ name: 'Chưa có trận', value: 1, color: '#1e293b' }]}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius="52%"
+                        outerRadius="80%"
+                        paddingAngle={3}
+                        stroke="none"
+                      >
+                        {(aiPieData.length > 0 ? aiPieData : [{ color: '#1e293b' }]).map((entry, idx) => (
+                          <Cell key={idx} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip content={<CustomChartTooltip />} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <ResponsiveContainer>
+                  {chartTab === 'wdl' ? (
+                    <BarChart data={chartData}>
+                      <defs>
+                        <linearGradient id="gradWin" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#2ed573" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#059669" stopOpacity={0.65} />
+                        </linearGradient>
+                        <linearGradient id="gradDraw" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#fbbf24" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#d97706" stopOpacity={0.65} />
+                        </linearGradient>
+                        <linearGradient id="gradLoss" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#ff003c" stopOpacity={0.95} />
+                          <stop offset="100%" stopColor="#9f1239" stopOpacity={0.65} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" vertical={false} />
+                      <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} />
+                      <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} tickLine={false} axisLine={false} />
+                      <Tooltip content={<CustomChartTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
+                      <Legend />
+                      <Bar dataKey="Thắng" fill="url(#gradWin)" radius={[5, 5, 0, 0]} barSize={18} />
+                      <Bar dataKey="Hòa" fill="url(#gradDraw)" radius={[5, 5, 0, 0]} barSize={18} />
+                      <Bar dataKey="Thua" fill="url(#gradLoss)" radius={[5, 5, 0, 0]} barSize={18} />
+                    </BarChart>
+                  ) : chartTab === 'radar' ? (
+                    <RadarChart data={radarData} cx="50%" cy="50%" outerRadius="70%">
+                      <PolarGrid stroke="rgba(255, 0, 60, 0.25)" />
+                      <PolarAngleAxis dataKey="metric" stroke="#cbd5e1" fontSize={11} />
+                      <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+                      <Radar
+                        name="Người chơi"
+                        dataKey="player"
+                        stroke="#00f0ff"
+                        strokeWidth={2}
+                        fill="#00f0ff"
+                        fillOpacity={0.25}
+                      />
+                      <Radar
+                        name="Caro AI"
+                        dataKey="ai"
+                        stroke="#ff003c"
+                        strokeWidth={2}
+                        fill="#ff003c"
+                        fillOpacity={0.25}
+                      />
+                      <Legend />
+                      <Tooltip content={<CustomChartTooltip />} />
+                    </RadarChart>
+                  ) : (
+                    <AreaChart data={chartData}>
+                      <defs>
+                        <linearGradient id="gradRate" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#00f0ff" stopOpacity={0.45} />
+                          <stop offset="95%" stopColor="#00f0ff" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" vertical={false} />
+                      <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} />
+                      <YAxis stroke="#94a3b8" fontSize={12} domain={[0, 100]} tickLine={false} axisLine={false} />
+                      <Tooltip content={<CustomChartTooltip />} />
+                      <Area
+                        type="monotone"
+                        dataKey="winRate"
+                        name="Tỉ lệ thắng"
+                        stroke="#00f0ff"
+                        strokeWidth={2.5}
+                        fill="url(#gradRate)"
+                      />
+                    </AreaChart>
+                  )}
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 

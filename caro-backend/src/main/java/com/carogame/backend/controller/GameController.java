@@ -18,6 +18,8 @@ import org.springframework.stereotype.Controller;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
 
 @Controller
 public class GameController {
@@ -99,18 +101,10 @@ public class GameController {
                 int[][] winningLine = gameLogicService.checkWin(board, r, c, symbol, room.isBlockTwoEnds());
 
                 if (winningLine != null) {
-                    room.setGameOver(true);
-                    room.setWinner(symbol);
                     room.setWinningLine(winningLine);
-                    room.setTurnDeadlineEpochMs(0L);
-                    roomTimerService.cancelTimer(room.getRoomId());
-                    saveResultSafely(room, symbol);
+                    concludeRound(room, symbol);
                 } else if (gameLogicService.isBoardFull(board)) {
-                    room.setGameOver(true);
-                    room.setWinner("DRAW");
-                    room.setTurnDeadlineEpochMs(0L);
-                    roomTimerService.cancelTimer(room.getRoomId());
-                    saveResultSafely(room, "DRAW");
+                    concludeRound(room, "DRAW");
                 } else {
                     room.setCurrentTurn(nextTurn(room, symbol));
                     roomTimerService.scheduleTurnTimeout(room, () -> executeServerTimeout(room.getRoomId()));
@@ -127,9 +121,26 @@ public class GameController {
         if (room != null) {
             synchronized (room) {
                 roomTimerService.cancelTimer(room.getRoomId());
-                room.resetBoard();
+                room.resetSeries();
                 messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
             }
+        }
+    }
+
+    @MessageMapping("/game.nextRound")
+    public void nextRound(@Payload PlayerActionMessage action) {
+        Room room = roomService.getRoom(action.getRoomId());
+        if (room == null) return;
+
+        synchronized (room) {
+            if (!room.isGameOver() || room.getSeriesWinner() != null) return;
+            if (resolvePlayerSymbol(room, action.getPlayerName()) == null) return;
+
+            roomTimerService.cancelTimer(room.getRoomId());
+            room.setRoundNumber(room.getRoundNumber() + 1);
+            room.resetBoard();
+            messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
+            broadcastSystemChat(room.getRoomId(), "Hiệp " + room.getRoundNumber() + "/3 đã bắt đầu!");
         }
     }
 
@@ -155,9 +166,9 @@ public class GameController {
         synchronized (room) {
             if (resolvePlayerSymbol(room, action.getPlayerName()) == null) return;
             roomTimerService.cancelTimer(room.getRoomId());
-            room.resetBoard();
+            room.resetSeries();
             messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
-            broadcastSystemChat(room.getRoomId(), "Ván đấu mới đã bắt đầu!");
+            broadcastSystemChat(room.getRoomId(), "Loạt trận Best-of-3 mới đã bắt đầu!");
         }
     }
 
@@ -195,15 +206,11 @@ public class GameController {
 
         synchronized (room) {
             if (room.isGameOver() || resolvePlayerSymbol(room, action.getPlayerName()) == null) return;
-            room.setGameOver(true);
-            room.setWinner("DRAW");
             room.setDrawRequestedBy(null);
             room.setUndoRequestedBy(null);
-            room.setTurnDeadlineEpochMs(0L);
-            roomTimerService.cancelTimer(room.getRoomId());
-            saveResultSafely(room, "DRAW");
+            concludeRound(room, "DRAW");
             messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
-            broadcastSystemChat(room.getRoomId(), "Hai bên đồng ý hòa!");
+            broadcastSystemChat(room.getRoomId(), "Hai bên đồng ý hòa hiệp này!");
         }
     }
 
@@ -293,13 +300,14 @@ public class GameController {
             String winner = nextTurn(room, symbol);
             room.setGameOver(true);
             room.setWinner(winner);
+            room.setSeriesWinner(winner);
             room.setDrawRequestedBy(null);
             room.setUndoRequestedBy(null);
             room.setTurnDeadlineEpochMs(0L);
             roomTimerService.cancelTimer(room.getRoomId());
             saveResultSafely(room, winner);
             messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
-            broadcastSystemChat(room.getRoomId(), action.getPlayerName() + " đã xin thua!");
+            broadcastSystemChat(room.getRoomId(), action.getPlayerName() + " đã xin thua chung cuộc!");
         }
     }
 
@@ -324,13 +332,9 @@ public class GameController {
 
         synchronized (room) {
             if (!room.isGameOver() && room.getMoveCount() > 0) {
-                room.setGameOver(true);
                 String timedOutSymbol = room.getCurrentTurn();
                 String winner = nextTurn(room, timedOutSymbol);
-                room.setWinner(winner);
-                room.setTurnDeadlineEpochMs(0L);
-                roomTimerService.cancelTimer(room.getRoomId());
-                saveResultSafely(room, winner);
+                concludeRound(room, winner);
                 messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
                 broadcastSystemChat(room.getRoomId(), "Hết giờ lượt của quân " + timedOutSymbol + "!");
             }
@@ -353,6 +357,54 @@ public class GameController {
         messagingTemplate.convertAndSend("/topic/room/" + cleanRoomId + "/chat", outbound);
     }
 
+    @MessageMapping("/ai.sync")
+    @SuppressWarnings("unchecked")
+    public void syncAiMatch(@Payload Map<String, Object> payload) {
+        Object rawId = payload.get("roomId");
+        if (rawId == null) return;
+        Room room = roomService.getRoom(rawId.toString());
+        if (room == null || !room.isAiRoom()) return;
+
+        synchronized (room) {
+            List<List<String>> rawBoard = (List<List<String>>) payload.get("board");
+            if (rawBoard != null && rawBoard.size() == room.getBoardSize()) {
+                String[][] board = room.getBoard();
+                for (int r = 0; r < rawBoard.size(); r++) {
+                    List<String> row = rawBoard.get(r);
+                    for (int c = 0; c < row.size(); c++) {
+                        board[r][c] = row.get(c);
+                    }
+                }
+            }
+            if (payload.get("currentTurn") != null) {
+                room.setCurrentTurn(payload.get("currentTurn").toString());
+            }
+            room.setWinner(payload.get("winner") != null ? payload.get("winner").toString() : null);
+            room.setGameOver(room.getWinner() != null);
+            if (payload.get("moveCount") instanceof Number n) {
+                room.setMoveCount(n.intValue());
+            }
+            if (payload.get("lastMove") instanceof List<?> lm && lm.size() == 2) {
+                room.setLastMove(new int[]{((Number) lm.get(0)).intValue(), ((Number) lm.get(1)).intValue()});
+            } else if (payload.get("lastMove") == null) {
+                room.setLastMove(null);
+            }
+            if (payload.get("winningLine") instanceof List<?> wl) {
+                int[][] line = new int[wl.size()][2];
+                for (int i = 0; i < wl.size(); i++) {
+                    List<?> pt = (List<?>) wl.get(i);
+                    line[i][0] = ((Number) pt.get(0)).intValue();
+                    line[i][1] = ((Number) pt.get(1)).intValue();
+                }
+                room.setWinningLine(line);
+            } else {
+                room.setWinningLine(null);
+            }
+            room.touch();
+            messagingTemplate.convertAndSend("/topic/room/" + room.getRoomId(), room);
+        }
+    }
+
     @MessageMapping("/game.leave")
     public void handleLeave(@Payload LeaveMessage leave) {
         if (leave.getRoomId() == null) return;
@@ -361,6 +413,38 @@ public class GameController {
         if (updated != null) {
             messagingTemplate.convertAndSend("/topic/room/" + cleanRoomId, updated);
             broadcastSystemChat(cleanRoomId, leave.getPlayerName() + " đã rời phòng.");
+        }
+    }
+
+    private void concludeRound(Room room, String roundWinnerSymbol) {
+        room.setGameOver(true);
+        room.setWinner(roundWinnerSymbol);
+        room.setDrawRequestedBy(null);
+        room.setUndoRequestedBy(null);
+        room.setTurnDeadlineEpochMs(0L);
+        roomTimerService.cancelTimer(room.getRoomId());
+
+        if ("X".equals(roundWinnerSymbol)) room.setScoreX(room.getScoreX() + 1);
+        else if ("O".equals(roundWinnerSymbol)) room.setScoreO(room.getScoreO() + 1);
+        else if ("Y".equals(roundWinnerSymbol)) room.setScoreY(room.getScoreY() + 1);
+
+        String seriesWin = null;
+        if (room.getScoreX() >= 2) seriesWin = "X";
+        else if (room.getScoreO() >= 2) seriesWin = "O";
+        else if (room.getScoreY() >= 2) seriesWin = "Y";
+        else if (room.getRoundNumber() >= 3) {
+            int sx = room.getScoreX();
+            int so = room.getScoreO();
+            int sy = room.getMaxPlayers() == 3 ? room.getScoreY() : -1;
+            if (sx > so && sx > sy) seriesWin = "X";
+            else if (so > sx && so > sy) seriesWin = "O";
+            else if (sy > sx && sy > so) seriesWin = "Y";
+            else seriesWin = "DRAW";
+        }
+
+        room.setSeriesWinner(seriesWin);
+        if (seriesWin != null) {
+            saveResultSafely(room, seriesWin);
         }
     }
 

@@ -53,6 +53,34 @@ public class RoomService {
         return room;
     }
 
+    public Room createAiRoom(
+            String playerName,
+            int boardSize,
+            boolean blockTwoEnds,
+            String difficulty,
+            String playerSymbol
+    ) {
+        String cleanName = (playerName == null || playerName.trim().isEmpty()) ? "Người chơi" : playerName.trim();
+        int validBoardSize = (boardSize == 20 || boardSize == 25) ? boardSize : 15;
+        String diff = (difficulty == null || difficulty.isBlank()) ? "hard" : difficulty.trim().toLowerCase();
+        String botName = "Caro Bot (" + diff.toUpperCase() + ")";
+
+        String roomId = "AI" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+        Room room = new Room(roomId, 2, validBoardSize, blockTwoEnds, 120, null);
+        room.setAiRoom(true);
+        room.setAiDifficulty(diff);
+        if ("O".equalsIgnoreCase(playerSymbol)) {
+            room.setPlayerX(botName);
+            room.setPlayerO(cleanName);
+        } else {
+            room.setPlayerX(cleanName);
+            room.setPlayerO(botName);
+        }
+
+        rooms.put(roomId, room);
+        return room;
+    }
+
     public Room joinRoom(String roomId, String playerName) {
         return joinRoom(roomId, playerName, false, null);
     }
@@ -146,17 +174,19 @@ public class RoomService {
                 .filter(r -> !r.isGameOver())
                 .map(r -> {
                     int activePlayers = countActivePlayers(r);
-                    return Map.<String, Object>of(
-                            "roomId", r.getRoomId(),
-                            "host", r.getPlayerX() != null ? r.getPlayerX() : "Ẩn danh",
-                            "activePlayers", activePlayers,
-                            "maxPlayers", r.getMaxPlayers(),
-                            "boardSize", r.getBoardSize(),
-                            "blockTwoEnds", r.isBlockTwoEnds(),
-                            "turnTimeSeconds", r.getTurnTimeSeconds(),
-                            "hasPassword", r.isHasPassword(),
-                            "spectators", r.getSpectators().size(),
-                            "status", activePlayers < r.getMaxPlayers() ? "WAITING" : "PLAYING"
+                    return Map.<String, Object>ofEntries(
+                            Map.entry("roomId", r.getRoomId()),
+                            Map.entry("host", r.getPlayerX() != null ? r.getPlayerX() : "Ẩn danh"),
+                            Map.entry("activePlayers", activePlayers),
+                            Map.entry("maxPlayers", r.getMaxPlayers()),
+                            Map.entry("boardSize", r.getBoardSize()),
+                            Map.entry("blockTwoEnds", r.isBlockTwoEnds()),
+                            Map.entry("turnTimeSeconds", r.getTurnTimeSeconds()),
+                            Map.entry("hasPassword", r.isHasPassword()),
+                            Map.entry("spectators", r.getSpectators().size()),
+                            Map.entry("aiRoom", r.isAiRoom()),
+                            Map.entry("aiDifficulty", r.getAiDifficulty() != null ? r.getAiDifficulty() : ""),
+                            Map.entry("status", (r.isAiRoom() || activePlayers >= r.getMaxPlayers()) ? "PLAYING" : "WAITING")
                     );
                 })
                 .collect(Collectors.toList());

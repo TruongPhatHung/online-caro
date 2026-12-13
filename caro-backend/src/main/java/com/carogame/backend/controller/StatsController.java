@@ -51,12 +51,17 @@ public class StatsController {
         int topElo = players.isEmpty() ? 1000 : players.get(0).getElo();
         String topPlayer = players.isEmpty() ? "-" : players.get(0).getPlayerName();
 
+        long totalAiMatches = matchRepo.findAll().stream()
+                .filter(m -> "AI".equalsIgnoreCase(m.getMode()))
+                .count();
+
         int totalWins = players.stream().mapToInt(Player::getWins).sum();
         int totalGames = players.stream().mapToInt(p -> p.getWins() + p.getDraws() + p.getLosses()).sum();
         int avgWinRate = totalGames > 0 ? Math.round((totalWins * 100f) / totalGames) : 0;
 
         return Map.of(
                 "totalMatches", totalMatches,
+                "totalAiMatches", totalAiMatches,
                 "totalPlayers", totalPlayers,
                 "topElo", topElo,
                 "topPlayer", topPlayer,
@@ -118,13 +123,42 @@ public class StatsController {
         int total = totalWins + totalDraws + totalLosses;
         int overallWinRate = total > 0 ? Math.round((totalWins * 100f) / total) : 0;
 
+        // Tính chỉ số Radar ROG so sánh trực tiếp Người chơi vs AI từ các trận AI
+        int aiWinRate = total > 0 ? Math.round((totalLosses * 100f) / total) : 0;
+        int playerReadRate = total > 0 ? Math.round(((totalWins + totalDraws) * 100f) / total) : 0;
+        int aiReadRate = total > 0 ? Math.round(((totalLosses + totalDraws) * 100f) / total) : 0;
+
+        double avgMoves = aiMatches.stream().mapToInt(MatchHistory::getMoveCount).filter(m -> m > 0).average().orElse(25.0);
+        double avgDuration = aiMatches.stream().mapToLong(MatchHistory::getDurationSeconds).filter(d -> d > 0).average().orElse(60.0);
+        double secPerMove = avgMoves > 0 ? avgDuration / avgMoves : 3.0;
+        int playerPace = total > 0 ? Math.max(20, Math.min(100, (int) Math.round(100 - secPerMove * 8))) : 0;
+        int aiPace = total > 0 ? 94 : 0;
+
+        int[] hardArr = counts.get("hard");
+        int[] ultArr = counts.get("ultimate");
+        int proTotal = hardArr[0] + hardArr[1] + hardArr[2] + ultArr[0] + ultArr[1] + ultArr[2];
+        int playerClutch = proTotal > 0 ? Math.round(((hardArr[0] + ultArr[0]) * 100f) / proTotal) : 0;
+        int aiClutch = proTotal > 0 ? Math.round(((hardArr[2] + ultArr[2]) * 100f) / proTotal) : 0;
+
+        int playerVision = total > 0 ? Math.min(100, Math.round(overallWinRate * 0.6f + playerClutch * 0.4f + (avgMoves < 26 ? 12 : 4))) : 0;
+        int aiVision = total > 0 ? Math.min(100, Math.round(aiWinRate * 0.6f + aiClutch * 0.4f + 10)) : 0;
+
+        List<Map<String, Object>> radar = List.of(
+                Map.of("metric", "Nhãn quan chiến thuật", "player", playerVision, "ai", aiVision),
+                Map.of("metric", "Tỉ lệ đọc trận", "player", playerReadRate, "ai", aiReadRate),
+                Map.of("metric", "Tốc độ ra đòn", "player", playerPace, "ai", aiPace),
+                Map.of("metric", "Bản lĩnh đối đầu", "player", playerClutch, "ai", aiClutch),
+                Map.of("metric", "Tỉ lệ thắng", "player", overallWinRate, "ai", aiWinRate)
+        );
+
         return Map.of(
                 "total", total,
                 "wins", totalWins,
                 "draws", totalDraws,
                 "losses", totalLosses,
                 "winRate", overallWinRate,
-                "breakdown", breakdown
+                "breakdown", breakdown,
+                "radar", radar
         );
     }
 
