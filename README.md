@@ -20,14 +20,13 @@
   - **Chế độ Khán giả (Spectator)** hiển thị icon con mắt và số lượng người đang xem theo thời gian thực.
   - **Xem lại trận đấu (Replay)** từng nước đi ngay sau khi kết thúc trận.
 
-### 2. Chế độ Đấu với AI (PvE) — 4 Cấp Độ & Khán giả xem AI
-- **Dễ (`easy`)**: Đánh ngẫu nhiên trong vùng lân cận các quân cờ đã đặt.
-- **Trung bình (`medium`)**: Đánh giá heuristic tấn công/phòng thủ (chặn 3, chặn 4 và chớp cơ hội thắng).
-- **Khó (`hard`)**: Chạy **Minimax + Alpha-Beta Pruning + Transposition Table** trên trình duyệt, nhận diện thế cờ đôi (`4-3`, `đôi 3 mở`).
-- **Siêu Cấp Pro / Ultimate (`ultimate`)** — Xử lý trên **Backend Java 21** (`POST /api/ai/move`, phản xạ nhanh `<= 450ms`):
-  - **Tự học từ trận thua (`POST /api/ai/learn` + bảng `AiLesson` PostgreSQL)**: Mỗi khi AI thua, hệ thống trích xuất mẫu hình `7×7` quanh 3 nước ngoặt cuối cùng của người chơi và tăng trọng số cảnh báo để các trận sau tự động phá bẫy tương tự.
-  - **Zobrist Hashing 64-bit** kết hợp **Iterative Deepening Alpha-Beta** và nhận diện quân cách quãng (**Jump-4** `XX_XX` / `X_XXX`, **Jump-3** `X_XX`).
-  - **Tìm chuỗi thắng liên hoàn (VCF)** & **Phán đoán nước đi đối thủ** (`predictBestHumanMove`) để chặn sớm Live-4 / Fork.
+### 2. Chế độ Đấu với AI (PvE) — 4 Cấp Độ Nâng Cấp & Khán giả xem AI
+- **Dễ (`easy`)**: Không còn đánh ngẫu nhiên mù — biết chốt thắng 5, chặn thua 5 và chọn trong Top 4 ô hợp lý nhất quanh trận địa.
+- **Trung bình (`medium`)**: Phân tích đầy đủ cả **Jump-4 (`XX_XX`, `X_XXX`)**, **Jump-3 (`X_XX`)**, **Fork (`4-3`, `đôi 3`)** và ưu tiên kiểm soát trung tâm.
+- **Khó (`hard`)**: Khai cuộc kiểu cao thủ, chặn tức thì **Live-4 / Fork**, đánh giá **Top 16 ô nóng nhất** và chạy **Iterative Deepening Alpha-Beta** tới độ sâu `4` (`380ms`) trên trình duyệt.
+- **Siêu Cấp Pro / Ultimate (`ultimate`)** — Xử lý trên **Backend Java 21** (`POST /api/ai/move`, ngân sách `520ms`):
+  - **Tự học nhanh & sâu với chuẩn hóa đối xứng D4 (`POST /api/ai/learn` + bảng `AiLesson` PostgreSQL)**: Mỗi khi AI thua, hệ thống trích xuất kép mẫu hình **`5×5` + `7×7`** quanh 6 nước ngoặt cuối cùng, chuẩn hóa theo 8 phép xoay/lật (D4) để nhận diện bẫy ở **mọi hướng và mọi vị trí** ngay từ trận kế tiếp.
+  - **Lối đánh rát & chính xác**: Khai cuộc cao thủ, **Zobrist Hashing 64-bit**, **Iterative Deepening Alpha-Beta** (tối đa độ sâu `5`), **VCF depth `8`** có sắp xếp nhánh, **chặn & phản công Fork**, đánh giá **Top 18 ô nóng nhất** và tự động tăng độ rát khi đang có chuỗi thua.
 - **Khán giả & Chat khi đấu AI**: Mọi trận đấu AI đều phát trực tiếp lên danh sách phòng (`POST /api/rooms/create-ai` + `/app/ai.sync`) để người khác bấm **Xem (`Eye`)** và **Chat** trực tiếp cùng người chơi; hỗ trợ thể thức **Best-of-3**, **Gợi ý (Hint)**, **Đi lại (Undo)** và **Replay**.
 
 ### 3. Hệ thống Elo, Thống kê & Giao diện ASUS ROG Cyber-Gaming

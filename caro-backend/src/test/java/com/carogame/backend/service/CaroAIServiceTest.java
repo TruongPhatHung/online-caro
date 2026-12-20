@@ -68,6 +68,23 @@ class CaroAIServiceTest {
 
         int learned = aiService.learnFromLoss(15, history, "O", "X");
         assertTrue(learned >= 1);
-        assertTrue(aiService.getLearnedLessonCount() >= 1);
+        assertTrue(aiService.getLearnedLessonCount() >= 2);
+    }
+
+    @Test
+    void canonicalSignatureMatchesRotatedPatterns() {
+        String[][] horizontal = new String[15][15];
+        horizontal[7][6] = "X";
+        horizontal[7][7] = "X";
+        horizontal[7][8] = "X";
+
+        String[][] vertical = new String[15][15];
+        vertical[6][7] = "X";
+        vertical[7][7] = "X";
+        vertical[8][7] = "X";
+
+        String sigH = aiService.extractCanonicalSignature(horizontal, 7, 9, "X", "O", 2);
+        String sigV = aiService.extractCanonicalSignature(vertical, 9, 7, "X", "O", 2);
+        assertEquals(sigH, sigV);
     }
 }

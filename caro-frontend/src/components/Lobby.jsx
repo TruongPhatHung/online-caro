@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   User,
   Key,
@@ -49,6 +49,39 @@ import {
 } from 'recharts';
 import { roomApi, statsApi } from '../services/api';
 import './Lobby.css';
+
+const DEFAULT_AI_STATS = {
+  total: 0,
+  wins: 0,
+  draws: 0,
+  losses: 0,
+  winRate: 0,
+  breakdown: [
+    { name: 'Dễ', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
+    { name: 'Trung bình', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
+    { name: 'Khó', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
+    { name: 'Siêu Cấp Pro', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
+  ],
+  radar: [
+    { metric: 'Nhãn quan chiến thuật', player: 0, ai: 0 },
+    { metric: 'Tỉ lệ đọc trận', player: 0, ai: 0 },
+    { metric: 'Tốc độ ra đòn', player: 0, ai: 0 },
+    { metric: 'Bản lĩnh đối đầu', player: 0, ai: 0 },
+    { metric: 'Tỉ lệ thắng', player: 0, ai: 0 },
+  ],
+};
+
+const DEFAULT_SUMMARY = {
+  totalMatches: 0,
+  totalPlayers: 0,
+  topElo: 1000,
+  topPlayer: '-',
+  avgWinRate: 0,
+};
+
+function isPlainObject(val) {
+  return val !== null && typeof val === 'object' && !Array.isArray(val);
+}
 
 function CustomChartTooltip({ active, payload, label }) {
   if (!active || !payload || payload.length === 0) return null;
@@ -188,7 +221,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
     () => localStorage.getItem('caro_player_name') || ''
   );
   const [activeTab, setActiveTab] = useState('pvp');
-  const [chartTab, setChartTab] = useState('wdl'); // 'wdl' | 'winrate'
+  const [chartTab, setChartTab] = useState('wdl'); // 'wdl' | 'winrate' | 'ai' | 'radar'
 
   // PvP state
   const [roomId, setRoomId] = useState('');
@@ -209,39 +242,22 @@ function Lobby({ onRoomJoined, onStartAI }) {
   // Stats state
   const [leaderboard, setLeaderboard] = useState([]);
   const [history, setHistory] = useState([]);
-  const [aiStats, setAiStats] = useState({
-    total: 0,
-    wins: 0,
-    draws: 0,
-    losses: 0,
-    winRate: 0,
-    breakdown: [
-      { name: 'Dễ', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
-      { name: 'Trung bình', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
-      { name: 'Khó', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
-      { name: 'Siêu Cấp Pro', Thắng: 0, Hòa: 0, Thua: 0, winRate: 0 },
-    ],
-    radar: [
-      { metric: 'Nhãn quan chiến thuật', player: 0, ai: 0 },
-      { metric: 'Tỉ lệ đọc trận', player: 0, ai: 0 },
-      { metric: 'Tốc độ ra đòn', player: 0, ai: 0 },
-      { metric: 'Bản lĩnh đối đầu', player: 0, ai: 0 },
-      { metric: 'Tỉ lệ thắng', player: 0, ai: 0 },
-    ],
-  });
-  const [summary, setSummary] = useState({
-    totalMatches: 0,
-    totalPlayers: 0,
-    topElo: 1000,
-    topPlayer: '-',
-    avgWinRate: 0,
-  });
+  const [aiStats, setAiStats] = useState(DEFAULT_AI_STATS);
+  const [summary, setSummary] = useState(DEFAULT_SUMMARY);
   const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
 
   const showToast = (message, type = 'warning') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ message, type });
-    setTimeout(() => setToast(null), 3500);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
   };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('caro_player_name', playerName);
@@ -250,28 +266,48 @@ function Lobby({ onRoomJoined, onStartAI }) {
   const fetchOpenRooms = useCallback(async () => {
     try {
       const rooms = await roomApi.listRooms();
-      setOpenRooms(rooms);
+      if (Array.isArray(rooms)) {
+        setOpenRooms(rooms);
+      }
     } catch {
       // ignore
     }
   }, []);
 
   const fetchLobbyData = useCallback(async () => {
-    try {
-      const [lb, hist, rooms, sum, aiRes] = await Promise.all([
-        statsApi.getLeaderboard(),
-        statsApi.getHistory(),
-        roomApi.listRooms(),
-        statsApi.getSummary(),
-        statsApi.getAiStats(),
-      ]);
-      setLeaderboard(lb);
-      setHistory(hist);
-      setOpenRooms(rooms);
-      setSummary(sum);
-      setAiStats(aiRes);
-    } catch {
-      // Backend có thể chưa chạy nếu người dùng chỉ chơi AI
+    const results = await Promise.allSettled([
+      statsApi.getLeaderboard(),
+      statsApi.getHistory(),
+      roomApi.listRooms(),
+      statsApi.getSummary(),
+      statsApi.getAiStats(),
+    ]);
+
+    const [lbRes, histRes, roomsRes, sumRes, aiRes] = results;
+
+    if (lbRes.status === 'fulfilled' && Array.isArray(lbRes.value)) {
+      setLeaderboard(lbRes.value);
+    }
+    if (histRes.status === 'fulfilled' && Array.isArray(histRes.value)) {
+      setHistory(histRes.value);
+    }
+    if (roomsRes.status === 'fulfilled' && Array.isArray(roomsRes.value)) {
+      setOpenRooms(roomsRes.value);
+    }
+    if (sumRes.status === 'fulfilled' && isPlainObject(sumRes.value)) {
+      setSummary((prev) => ({ ...prev, ...sumRes.value }));
+    }
+    if (aiRes.status === 'fulfilled' && isPlainObject(aiRes.value)) {
+      setAiStats({
+        ...DEFAULT_AI_STATS,
+        ...aiRes.value,
+        breakdown: Array.isArray(aiRes.value.breakdown)
+          ? aiRes.value.breakdown
+          : DEFAULT_AI_STATS.breakdown,
+        radar: Array.isArray(aiRes.value.radar)
+          ? aiRes.value.radar
+          : DEFAULT_AI_STATS.radar,
+      });
     }
   }, []);
 
@@ -298,6 +334,9 @@ function Lobby({ onRoomJoined, onStartAI }) {
         turnTimeSeconds,
         password: roomPassword.trim() || null,
       });
+      if (!isPlainObject(room) || !room.roomId) {
+        return showToast('Máy chủ trả về dữ liệu không hợp lệ. Kiểm tra lại kết nối Backend!', 'error');
+      }
       onRoomJoined(room, clean);
     } catch (error) {
       showToast(error.response?.data?.message || 'Không thể kết nối máy chủ!', 'error');
@@ -309,6 +348,9 @@ function Lobby({ onRoomJoined, onStartAI }) {
     if (!clean) return showToast('Vui lòng nhập tên của bạn!', 'warning');
     try {
       const room = await roomApi.quickMatch({ playerName: clean });
+      if (!isPlainObject(room) || !room.roomId) {
+        return showToast('Máy chủ trả về dữ liệu không hợp lệ. Kiểm tra lại kết nối Backend!', 'error');
+      }
       onRoomJoined(room, clean);
     } catch (error) {
       showToast(error.response?.data?.message || 'Không thể tìm trận nhanh!', 'error');
@@ -328,6 +370,9 @@ function Lobby({ onRoomJoined, onStartAI }) {
         spectator,
         password: pwd || null,
       });
+      if (!isPlainObject(room) || !room.roomId) {
+        return showToast('Máy chủ trả về dữ liệu không hợp lệ. Kiểm tra lại kết nối Backend!', 'error');
+      }
       onRoomJoined(room, cleanName);
     } catch (error) {
       showToast(
@@ -356,7 +401,14 @@ function Lobby({ onRoomJoined, onStartAI }) {
     return Math.round(((p.wins || 0) / total) * 100);
   };
 
-  const chartData = leaderboard.slice(0, 6).map((p) => ({
+  const safeLeaderboard = Array.isArray(leaderboard) ? leaderboard : [];
+  const safeHistory = Array.isArray(history) ? history : [];
+  const safeOpenRooms = Array.isArray(openRooms) ? openRooms : [];
+  const safeBreakdown = Array.isArray(aiStats?.breakdown)
+    ? aiStats.breakdown
+    : DEFAULT_AI_STATS.breakdown;
+
+  const chartData = safeLeaderboard.slice(0, 6).map((p) => ({
     name: p.playerName,
     Thắng: p.wins || 0,
     Hòa: p.draws || 0,
@@ -366,18 +418,15 @@ function Lobby({ onRoomJoined, onStartAI }) {
   }));
 
   const aiPieData = [
-    { name: 'Thắng', value: aiStats.wins || 0, color: '#00f0ff' },
-    { name: 'Hòa', value: aiStats.draws || 0, color: '#fbbf24' },
-    { name: 'Thua', value: aiStats.losses || 0, color: '#ff003c' },
+    { name: 'Thắng', value: aiStats?.wins || 0, color: '#00f0ff' },
+    { name: 'Hòa', value: aiStats?.draws || 0, color: '#fbbf24' },
+    { name: 'Thua', value: aiStats?.losses || 0, color: '#ff003c' },
   ].filter((d) => d.value > 0);
 
-  const radarData = aiStats.radar && aiStats.radar.length > 0 ? aiStats.radar : [
-    { metric: 'Nhãn quan chiến thuật', player: 0, ai: 0 },
-    { metric: 'Tỉ lệ đọc trận', player: 0, ai: 0 },
-    { metric: 'Tốc độ ra đòn', player: 0, ai: 0 },
-    { metric: 'Bản lĩnh đối đầu', player: 0, ai: 0 },
-    { metric: 'Tỉ lệ thắng', player: 0, ai: 0 },
-  ];
+  const radarData =
+    Array.isArray(aiStats?.radar) && aiStats.radar.length > 0
+      ? aiStats.radar
+      : DEFAULT_AI_STATS.radar;
 
   return (
     <div className="lobby-page">
@@ -571,7 +620,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
               <div className="open-rooms-box">
                 <div className="open-rooms-header">
                   <span>
-                    <span className="live-dot" /> Phòng đang hoạt động ({openRooms.length})
+                    <span className="live-dot" /> Phòng đang hoạt động ({safeOpenRooms.length})
                   </span>
                   <button
                     type="button"
@@ -582,11 +631,11 @@ function Lobby({ onRoomJoined, onStartAI }) {
                     <RefreshCw size={14} />
                   </button>
                 </div>
-                {openRooms.length === 0 ? (
+                {safeOpenRooms.length === 0 ? (
                   <div className="empty-rooms">Chưa có phòng nào. Hãy tạo phòng mới!</div>
                 ) : (
                   <div className="open-rooms-list">
-                    {openRooms.map((r) => (
+                    {safeOpenRooms.map((r) => (
                       <div key={r.roomId} className="open-room-item">
                         <div>
                           <div className="open-room-id">
@@ -711,7 +760,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
               </div>
               <div>
                 <div className="kpi-label">Tổng trận đấu</div>
-                <div className="kpi-value">{summary.totalMatches}</div>
+                <div className="kpi-value">{summary.totalMatches ?? 0}</div>
               </div>
             </div>
             <div className="kpi-card">
@@ -720,7 +769,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
               </div>
               <div>
                 <div className="kpi-label">Cao thủ xếp hạng</div>
-                <div className="kpi-value">{summary.totalPlayers}</div>
+                <div className="kpi-value">{summary.totalPlayers ?? 0}</div>
               </div>
             </div>
             <div className="kpi-card">
@@ -729,7 +778,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
               </div>
               <div>
                 <div className="kpi-label">Elo đỉnh cao</div>
-                <div className="kpi-value">{summary.topElo}</div>
+                <div className="kpi-value">{summary.topElo ?? 1000}</div>
               </div>
             </div>
             <div className="kpi-card">
@@ -738,10 +787,10 @@ function Lobby({ onRoomJoined, onStartAI }) {
               </div>
               <div>
                 <div className="kpi-label">
-                  {summary.totalPlayers > 0 ? 'Tỉ lệ thắng PvP' : 'Tỉ lệ thắng AI'}
+                  {(summary.totalPlayers ?? 0) > 0 ? 'Tỉ lệ thắng PvP' : 'Tỉ lệ thắng AI'}
                 </div>
                 <div className="kpi-value">
-                  {summary.totalPlayers > 0 ? summary.avgWinRate : aiStats.winRate}%
+                  {(summary.totalPlayers ?? 0) > 0 ? summary.avgWinRate ?? 0 : aiStats?.winRate ?? 0}%
                 </div>
               </div>
             </div>
@@ -752,7 +801,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
               <h3>
                 <BarChart3 size={20} className="text-primary" />{' '}
                 {chartTab === 'ai'
-                  ? `Thống Kê Đấu AI (${aiStats.total} trận • Thắng ${aiStats.winRate}%)`
+                  ? `Thống Kê Đấu AI (${aiStats?.total ?? 0} trận • Thắng ${aiStats?.winRate ?? 0}%)`
                   : chartTab === 'radar'
                   ? 'Radar Phân Tích Chiến Thuật'
                   : 'Phân Tích Hiệu Suất Cao Thủ'}
@@ -793,7 +842,7 @@ function Lobby({ onRoomJoined, onStartAI }) {
               {chartTab === 'ai' ? (
                 <div className="ai-charts-split">
                   <ResponsiveContainer width="66%" height="100%">
-                    <BarChart data={aiStats.breakdown}>
+                    <BarChart data={safeBreakdown}>
                       <defs>
                         <linearGradient id="gradAiWin" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor="#00f0ff" stopOpacity={0.95} />
@@ -934,14 +983,14 @@ function Lobby({ onRoomJoined, onStartAI }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {leaderboard.length === 0 ? (
+                    {safeLeaderboard.length === 0 ? (
                       <tr>
                         <td colSpan="5" className="text-muted">
                           Chưa có dữ liệu xếp hạng
                         </td>
                       </tr>
                     ) : (
-                      leaderboard.slice(0, 8).map((player, index) => {
+                      safeLeaderboard.slice(0, 8).map((player, index) => {
                         const rank = index + 1;
                         const tier = getTierInfo(player.elo ?? 1000);
                         const winRate = calcWinRateNum(player);
@@ -991,14 +1040,14 @@ function Lobby({ onRoomJoined, onStartAI }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {history.length === 0 ? (
+                    {safeHistory.length === 0 ? (
                       <tr>
                         <td colSpan="3" className="text-muted">
                           Chưa có trận đấu nào
                         </td>
                       </tr>
                     ) : (
-                      history.slice(0, 8).map((match) => (
+                      safeHistory.slice(0, 8).map((match) => (
                         <tr key={match.id}>
                           <td>
                             <span className="mode-pill">{match.mode || '2P'}</span>

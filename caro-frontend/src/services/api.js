@@ -4,6 +4,9 @@ import { BACKEND_URL } from '../config';
 const api = axios.create({
   baseURL: `${BACKEND_URL}/api`,
   timeout: 10000,
+  headers: {
+    'X-Tunnel-Skip-AntiPhishing-Page': 'true',
+  },
 });
 
 export const roomApi = {
